@@ -4,8 +4,8 @@ Cubeherd bundles the following components. Their licenses apply to those parts o
 
 | Component | Where | License |
 |---|---|---|
-| [htmx](https://htmx.org) 2.0.4 | `internal/web/static/htmx.min.js` | Zero-Clause BSD |
-| [htmx SSE extension](https://github.com/bigskysoftware/htmx-extensions) 2.2.2 | `internal/web/static/sse.js` | Zero-Clause BSD |
+| [htmx](https://htmx.org) 2.0.11 | `internal/web/static/htmx.min.js` | Zero-Clause BSD |
+| [htmx SSE extension](https://github.com/bigskysoftware/htmx-extensions) 2.2.4 | `internal/web/static/sse.js` | Zero-Clause BSD |
 | [IBM Plex Sans / Mono](https://github.com/IBM/plex) | `internal/web/static/fonts/plex*.woff2` | SIL Open Font License 1.1 (see `internal/web/static/fonts/OFL.txt`) |
 | [Chakra Petch](https://github.com/m4rc1e/Chakra-Petch) | `internal/web/static/fonts/chakra-*.woff2` | SIL Open Font License 1.1 (see `internal/web/static/fonts/OFL.txt`) |
 | [golang.org/x/crypto](https://pkg.go.dev/golang.org/x/crypto) | Go dependency (bcrypt) | BSD-3-Clause, reproduced below |
