@@ -1,0 +1,30 @@
+name: Vulnerabilities
+
+# Dependabot does not report vulnerabilities in the Go standard library;
+# govulncheck does. It is separate from the Docker workflow so that a newly
+# published vulnerability does not block the release that fixes it.
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  push:
+    paths: ["go.mod", "go.sum", ".github/workflows/govulncheck.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  govulncheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          # Scan with the Go version from go.mod, not with a newer one that
+          # already contains the fixes.
+          go-version-file: go.mod
+      # Building the tool may need a newer Go; the scan itself must not use it.
+      - run: go install golang.org/x/vuln/cmd/govulncheck@latest
+        env:
+          GOTOOLCHAIN: auto
+      - run: govulncheck ./...
