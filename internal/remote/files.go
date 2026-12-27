@@ -99,7 +99,10 @@ func (c *Client) WriteFile(ctx context.Context, s *server.Server, rel string, r 
 	return c.upload(ctx, http.MethodPut, srv(s)+"/files/content?"+q("path", rel), r, nil)
 }
 
+// Remove may take long: a folder is deleted with everything in it before the agent answers.
 func (c *Client) Remove(ctx context.Context, s *server.Server, rel string) error {
+	ctx, cancel := context.WithTimeout(ctx, long)
+	defer cancel()
 	return c.send(ctx, http.MethodDelete, srv(s)+"/files?"+q("path", rel), nil, nil)
 }
 

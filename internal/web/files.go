@@ -26,6 +26,8 @@ type treeData struct {
 	Truncated bool
 	Error     string
 	Can       api.Caps
+	// CloseEditor also empties the editor, because the file open there was deleted.
+	CloseEditor bool
 }
 
 func crumbs(rel string) []crumb {
@@ -52,8 +54,8 @@ func (a *App) relParam(w http.ResponseWriter, r *http.Request) (string, bool) {
 	return rel, true
 }
 
-func (a *App) fileTree(w http.ResponseWriter, r *http.Request, s *server.Server, rel string) {
-	d := treeData{ID: s.ID, Path: rel, Crumbs: crumbs(rel), Can: a.caps(r.Context(), s.ID)}
+func (a *App) fileTree(w http.ResponseWriter, r *http.Request, s *server.Server, rel string, closeEditor bool) {
+	d := treeData{ID: s.ID, Path: rel, Crumbs: crumbs(rel), Can: a.caps(r.Context(), s.ID), CloseEditor: closeEditor}
 	var err error
 	d.Entries, d.Truncated, err = a.M.List(r.Context(), s, rel)
 	if err != nil {
@@ -71,7 +73,7 @@ func (a *App) filesList(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	a.fileTree(w, r, s, rel)
+	a.fileTree(w, r, s, rel, false)
 }
 
 var fileHints = map[string]string{
@@ -153,9 +155,10 @@ func (a *App) filesUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.toast(w, "ok", "%s hochgeladen.", name)
-	a.fileTree(w, r, s, dir)
+	a.fileTree(w, r, s, dir, false)
 }
 
+// filesDelete deletes a file, or a folder with everything in it.
 func (a *App) filesDelete(w http.ResponseWriter, r *http.Request) {
 	s, ok := a.loadServer(w, r)
 	if !ok {
@@ -180,7 +183,9 @@ func (a *App) filesDelete(w http.ResponseWriter, r *http.Request) {
 	if parent == "." {
 		parent = ""
 	}
-	a.fileTree(w, r, s, parent)
+	// Saving a file that is still open would bring it, and its folder, back. Any other file stays open.
+	open := r.FormValue("open")
+	a.fileTree(w, r, s, parent, open == rel || strings.HasPrefix(open, rel+"/"))
 }
 
 func attachment(w http.ResponseWriter, name string) {

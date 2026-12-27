@@ -215,7 +215,7 @@ Agents add a second entry point with the same reach as an administrator: protect
 - **Statistics (optional):** history of node and server load, players and TPS recorded on each node, with events and availability, rights per node and server, and a Prometheus endpoint. See [Statistics](#statistics).
 - **Mods & plugins:** search Modrinth, CurseForge and Spigot, add and remove entries (itzg installs them on startup), upload your own JARs.
   Also works on top of modpacks.
-- **Files & worlds:** file browser with editor, upload, download and delete; export a world as a ZIP and import one.
+- **Files & worlds:** file browser with editor, upload, download and delete (files and whole folders); export a world as a ZIP and import one.
 - **Idle & limits:** pause or fully stop when nobody is playing; per-server CPU limit.
 - **Language & time zone:** UI in German or English, time zone for schedules, dates and server logs.
 

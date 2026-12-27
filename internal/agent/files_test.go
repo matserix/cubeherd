@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"cubeherd/internal/agent"
 	"cubeherd/internal/api"
@@ -122,6 +123,28 @@ func TestFilesOverTheWire(t *testing.T) {
 	}
 	if got := c.Paths(&server.Server{ID: "unsaved"}); got.Dir != m.ServerDir("unsaved") {
 		t.Fatalf("Paths of an unsaved server = %+v", got)
+	}
+}
+
+func TestRemoveFolderWithContents(t *testing.T) {
+	c, m, s := realNode(t)
+	ctx := context.Background()
+	for _, p := range []string{"old world/region/r.0.0.mca", "old world/level.dat", "keep.txt"} {
+		if err := c.WriteFile(ctx, s, p, strings.NewReader("x")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Emptying a large folder takes longer than the default timeout of a request to the agent.
+	c.Timeout = time.Nanosecond
+	if err := c.Remove(ctx, s, "old world"); err != nil {
+		t.Fatalf("Remove = %v", err)
+	}
+	data := filepath.Join(m.ServerDir(s.ID), "data")
+	if _, err := os.Stat(filepath.Join(data, "old world")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("folder still there: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(data, "keep.txt")); err != nil {
+		t.Fatalf("a file next to the folder is gone: %v", err)
 	}
 }
 

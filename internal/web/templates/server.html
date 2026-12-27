@@ -280,11 +280,13 @@
   </div>
   <div class="panel files">
     <div class="tree" id="file-tree" hx-get="/servers/{{$s.ID}}/files/list?path=" hx-trigger="load"><p class="empty" style="padding:8px">{{t "Lade …"}}</p></div>
-    <div class="editor" id="file-editor"><div class="editor-head"><span class="muted">{{t "Keine Datei geöffnet"}}</span></div>
-      <div class="v2-panel"><p class="muted">{{t "Links eine Datei wählen. Textdateien bis 1 MB lassen sich hier bearbeiten, alles andere herunterladen."}}</p></div></div>
+    <div class="editor" id="file-editor">{{template "fileEditorEmpty"}}</div>
   </div>
 </div>
 {{end}}
+
+{{define "fileEditorEmpty"}}<div class="editor-head"><span class="muted">{{t "Keine Datei geöffnet"}}</span></div>
+<div class="v2-panel"><p class="muted">{{t "Links eine Datei wählen. Textdateien bis 1 MB lassen sich hier bearbeiten, alles andere herunterladen."}}</p></div>{{end}}
 
 {{define "fileTree"}}
 <nav class="crumbs">{{range $i, $c := .Crumbs}}{{if $i}}<span class="muted">/</span>{{end}}<button type="button" hx-get="/servers/{{$.ID}}/files/list?path={{urlquery $c.Path}}" hx-target="#file-tree">{{$c.Name}}</button>{{end}}</nav>
@@ -297,12 +299,15 @@
 {{if .Can.FilesWrite}}<form class="tree-upload" hx-post="/servers/{{.ID}}/files/upload" hx-encoding="multipart/form-data" hx-trigger="change" hx-target="#file-tree">
   <input type="hidden" name="path" value="{{.Path}}">
   <label class="btn sm ghost"><input type="file" name="file" hidden>{{t "Datei hierher hochladen"}} <span class="spin-on-req"></span></label>
-</form>{{end}}
+</form>
+{{if .Path}}<button class="btn sm ghost danger tree-delete" type="button" hx-post="/servers/{{.ID}}/files/delete" hx-vals='{{jsonVals "path" .Path}}' hx-include="#file-editor input[name='open']" hx-target="#file-tree" hx-disabled-elt="this" hx-confirm="{{t "{} wird endgültig gelöscht. Das lässt sich nicht rückgängig machen."}}" data-dlg-title="{{t "Ordner löschen?"}}" data-dlg-detail="/data/{{.Path}}" data-dlg-note="{{t "Alle Dateien und Unterordner darin werden mitgelöscht. Wenn der Server den Ordner gerade nutzt, stoppe ihn vorher."}}" data-dlg-ok="{{t "Löschen"}}" data-dlg-tone="danger" data-dlg-icon="trash">{{t "Diesen Ordner löschen"}} <span class="spin-on-req"></span></button>{{end}}{{end}}
+{{if .CloseEditor}}<div class="editor" id="file-editor" hx-swap-oob="true">{{template "fileEditorEmpty"}}</div>{{end}}
 {{end}}
 
 {{define "fileEditor"}}
 <form class="editor" hx-post="/servers/{{.ID}}/files/save" style="flex:1">
   <input type="hidden" name="path" value="{{.Path}}">
+  <input type="hidden" name="open" value="{{.Path}}">
   <div class="editor-head"><span class="mono" style="overflow-wrap:anywhere">/data/{{.Path}}</span>
     <div class="actions">
       <a class="btn sm ghost" href="/servers/{{.ID}}/files/download?path={{.Path}}" download style="text-decoration:none">{{t "Herunterladen"}}</a>
