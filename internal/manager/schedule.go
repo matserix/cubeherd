@@ -95,8 +95,11 @@ func (m *Manager) scheduleAnchor(s *server.Server) time.Time {
 	return m.started
 }
 
-// NextBackupFor is shown in the UI.
+// NextBackupFor is shown in the UI. A server locked by a move has no next backup.
 func (m *Manager) NextBackupFor(s *server.Server) time.Time {
+	if s.Move != nil {
+		return time.Time{}
+	}
 	loc := m.Loc()
 	return catchUp(NextBackup(s.Plan(), m.scheduleAnchor(s).In(loc), time.Now().In(loc)), m.started)
 }
@@ -110,6 +113,9 @@ func (m *Manager) RunScheduler(ctx context.Context) {
 		var next time.Time
 		var due []*server.Server
 		for _, s := range list {
+			if s.Move != nil {
+				continue // whoever removes the lock wakes the scheduler
+			}
 			t := catchUp(NextBackup(s.Plan(), m.scheduleAnchor(s).In(loc), now), m.started)
 			switch {
 			case t.IsZero():
@@ -142,6 +148,9 @@ func (m *Manager) RunScheduler(ctx context.Context) {
 }
 
 func (m *Manager) scheduledBackup(ctx context.Context, s *server.Server) {
+	if m.checkMove(s.ID) != nil {
+		return // locked while other servers were backed up; no attempt, so the run is due again after an unlock
+	}
 	m.mu.Lock()
 	m.attempts[s.ID] = time.Now()
 	m.mu.Unlock()

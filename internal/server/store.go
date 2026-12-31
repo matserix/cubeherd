@@ -19,6 +19,9 @@ type Store struct {
 
 var ErrNotFound = errors.New("Server nicht gefunden")
 
+// ErrMoving is returned for a server that is locked by a move (see Move).
+var ErrMoving = errors.New("Dieser Server zieht auf einen anderen Node um oder ist schon umgezogen und deshalb gesperrt")
+
 func NewStore(root string) (*Store, error) {
 	abs, err := filepath.Abs(root)
 	if err != nil {
@@ -96,14 +99,29 @@ func (st *Store) Exists(id string) bool {
 	return err == nil
 }
 
-// Save writes the definition and regenerates compose.yml.
+// Save writes the definition and regenerates compose.yml. It never touches the move lock: a locked definition is
+// not replaced (ErrMoving), and a Move in s, which may be an old copy, is not stored.
 func (st *Store) Save(s *Server, g Globals) error {
 	st.mu.Lock()
 	defer st.mu.Unlock()
+	stored, err := st.read(s.ID)
+	switch {
+	case errors.Is(err, ErrNotFound): // a new server
+	case err != nil:
+		return err // it may have been locked
+	case stored.Move != nil:
+		return ErrMoving
+	}
+	if s.Move != nil {
+		c := *s
+		c.Move = nil
+		s = &c
+	}
 	return st.save(s, g)
 }
 
-// Update changes the stored definition in one step, so changes saved in the meantime are kept.
+// Update changes the stored definition in one step, so changes saved in the meantime are kept. It also works on a
+// locked server and is the only way to set, change or remove Move. change runs under the Store's lock.
 func (st *Store) Update(id string, g Globals, change func(*Server)) (*Server, error) {
 	st.mu.Lock()
 	defer st.mu.Unlock()

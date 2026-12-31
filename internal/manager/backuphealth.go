@@ -114,6 +114,10 @@ func (m *Manager) verifyArchive(ctx context.Context, s *server.Server, dir, name
 // VerifyBackup re-checks one archive in the background. Archives that only exist in the external storage
 // are downloaded for the check and removed again.
 func (m *Manager) VerifyBackup(id, name string) error {
+	// Refused like the rest: it may download the archive into the backup folder and delete it there again.
+	if err := m.checkMove(id); err != nil {
+		return err
+	}
 	s, err := m.Store.Get(id)
 	if err != nil {
 		return err

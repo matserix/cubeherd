@@ -171,6 +171,8 @@ func decodeErr(resp *http.Response) error {
 		return fmt.Errorf("%w: %s", ErrAPIVersion, e.Error)
 	case e.Code == "busy":
 		return manager.ErrBusy
+	case e.Code == "moving":
+		return manager.ErrMoving
 	case e.Code == "notfound":
 		return server.ErrNotFound
 	case e.Code == "dockernotfound":

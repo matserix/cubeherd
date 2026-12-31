@@ -1355,5 +1355,8 @@
   "Datei auswählen": "Choose file",
   "Dateien auswählen": "Choose files",
   "oder hierher ziehen": "or drop it here",
-  "Auswahl entfernen": "Clear selection"
+  "Auswahl entfernen": "Clear selection",
+  "Zieht um": "Moving",
+  "Umgezogen": "Moved",
+  "Dieser Server zieht auf einen anderen Node um oder ist schon umgezogen und deshalb gesperrt": "This server is moving to another node or has already moved, so it is locked"
 }

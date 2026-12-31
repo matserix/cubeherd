@@ -72,6 +72,10 @@ func (m *Manager) Import(ctx context.Context, containerID, name string) (*server
 	if err != nil {
 		return nil, err
 	}
+	// A second server on the data of a moving one would be a second copy.
+	if err := m.checkMove(ci.Config.Labels["cubeherd.id"]); err != nil {
+		return nil, err
+	}
 	id := server.Slug(name)
 	if id == "" {
 		return nil, errors.New(m.t("Name fehlt"))

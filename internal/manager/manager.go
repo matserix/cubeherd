@@ -42,12 +42,13 @@ type Manager struct {
 	// Hardening, when set, is the container profile for every server on this host (set by main).
 	Hardening *server.Hardening
 
-	mu    sync.Mutex
-	ops   map[string]*Op
-	disk  map[string]diskEntry
-	crash map[string]crashEntry
-	cache map[string]cacheEntry
-	phase map[string]*phaseEntry
+	mu     sync.Mutex
+	ops    map[string]*Op
+	writes map[string]int // writes in flight that are not operations, see beginWrite
+	disk   map[string]diskEntry
+	crash  map[string]crashEntry
+	cache  map[string]cacheEntry
+	phase  map[string]*phaseEntry
 
 	rcache map[string]remoteEntry // external backup listings per server
 	hmu    sync.Mutex             // serialises backup-health.json updates
@@ -219,6 +220,12 @@ func (o *Op) add(l string) {
 	o.mu.Unlock()
 }
 
+func (o *Op) running() bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return !o.done
+}
+
 // Since returns lines after index i, a channel that closes on the next change and whether the op ended.
 func (o *Op) Since(i int) ([]string, <-chan struct{}, bool) {
 	o.mu.Lock()
@@ -238,12 +245,7 @@ func (m *Manager) Op(id string) *Op {
 // Busy reports whether an operation is running for the server.
 func (m *Manager) Busy(id string) bool {
 	o := m.Op(id)
-	if o == nil {
-		return false
-	}
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	return !o.done
+	return o != nil && o.running()
 }
 
 func (m *Manager) opStatus(id string) server.Status {
@@ -257,14 +259,31 @@ func (m *Manager) opStatus(id string) server.Status {
 	return ""
 }
 
+// ErrBusy is returned while another operation runs (translated where it is shown).
 var ErrBusy = errors.New("Für diesen Server läuft bereits eine Aktion")
 
-// run starts fn in the background as the server's current operation.
+// run starts fn in the background as the server's current operation. It looks at the move lock while it claims the
+// slot, so an operation that passed an earlier check cannot start after the lock was set.
 func (m *Manager) run(id string, st server.Status, fn func(o *Op) error) error {
+	return m.claim(id, st, false, fn)
+}
+
+// runLocked is run without looking at the move lock, for the operations of a move itself.
+func (m *Manager) runLocked(id string, st server.Status, fn func(o *Op) error) error {
+	return m.claim(id, st, true, fn)
+}
+
+func (m *Manager) claim(id string, st server.Status, locked bool, fn func(o *Op) error) error {
 	m.mu.Lock()
-	if o := m.ops[id]; o != nil && !o.done {
+	if !locked {
+		if err := m.checkMove(id); err != nil {
+			m.mu.Unlock()
+			return err
+		}
+	}
+	if o := m.ops[id]; o != nil && o.running() {
 		m.mu.Unlock()
-		return errors.New(m.t(ErrBusy.Error()))
+		return ErrBusy
 	}
 	o := &Op{Status: st, notify: make(chan struct{})}
 	m.ops[id] = o
@@ -340,6 +359,12 @@ func (m *Manager) View(ctx context.Context, s *server.Server, withStats bool) Vi
 	v.C = m.inspect(ctx, s)
 	v.Quota = m.QuotaOf(s)
 	v.Status = server.Derive(v.C, m.opStatus(s.ID), m.Store.DataDir(s))
+	if s.Move != nil && !m.Busy(s.ID) {
+		v.Status = server.StatusMoving
+		if s.Move.Phase == server.MoveMoved {
+			v.Status = server.StatusMoved
+		}
+	}
 	if v.Status == server.StatusRunning && m.Store.DataDir(s) == "" {
 		// Data in a Docker volume: check the autopause marker from inside the container.
 		e := m.cached("paused:"+s.ID, 10*time.Second, func() cacheEntry {
@@ -514,6 +539,9 @@ func (m *Manager) Create(s *server.Server) error {
 }
 
 func (m *Manager) Start(id string) error {
+	if err := m.checkMove(id); err != nil {
+		return err
+	}
 	s, err := m.Store.Get(id)
 	if err != nil {
 		return err
@@ -535,6 +563,9 @@ func (m *Manager) Start(id string) error {
 }
 
 func (m *Manager) Stop(id string) error {
+	if err := m.checkMove(id); err != nil {
+		return err
+	}
 	s, err := m.Store.Get(id)
 	if err != nil {
 		return err
@@ -547,6 +578,9 @@ func (m *Manager) Stop(id string) error {
 }
 
 func (m *Manager) Restart(id string) error {
+	if err := m.checkMove(id); err != nil {
+		return err
+	}
 	s, err := m.Store.Get(id)
 	if err != nil {
 		return err
@@ -579,6 +613,9 @@ func (m *Manager) Apply(s *server.Server, pull, restart bool) error {
 
 // ApplyUpdate is Apply with an optional backup before anything changes.
 func (m *Manager) ApplyUpdate(s *server.Server, pull, restart, backupFirst bool) error {
+	if err := m.checkMove(s.ID); err != nil {
+		return err
+	}
 	if !restart && !pull {
 		return m.Store.Save(s, m.globals())
 	}
@@ -622,6 +659,9 @@ const (
 func (m *Manager) ArchiveDir() string { return filepath.Join(m.Store.Root(), "archive") }
 
 func (m *Manager) Uninstall(id, mode string) error {
+	if err := m.checkMove(id); err != nil {
+		return err
+	}
 	s, err := m.Store.Get(id)
 	if err != nil {
 		return err

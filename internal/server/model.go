@@ -183,6 +183,21 @@ type KV struct {
 	Value string `json:"value"`
 }
 
+// Phases of a move.
+const (
+	MoveMoving = "moving" // the data is being copied
+	MoveMoved  = "moved"  // the server lives on the other node; this is the old copy
+)
+
+// Move describes the move of a server to another node, stored with the copy on the source.
+type Move struct {
+	ID         string `json:"id"`
+	Phase      string `json:"phase"` // MoveMoving or MoveMoved
+	To         string `json:"to"`    // target node
+	ToName     string `json:"toName"`
+	WasRunning bool   `json:"wasRunning,omitempty"`
+}
+
 type Server struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
@@ -219,6 +234,9 @@ type Server struct {
 	Imported     bool      `json:"imported,omitempty"`
 	EULAPending  bool      `json:"eulaPending,omitempty"` // adopted container never accepted the EULA; Cubeherd must not accept it for the user
 	CreatedAt    time.Time `json:"createdAt"`
+	// Move is set while the server moves to another node and stays on the copy it leaves behind. It locks the
+	// server; only Store.Update changes it.
+	Move *Move `json:"move,omitempty"`
 
 	// Node is the host the dashboard found this server on. It is set by the dashboard after loading,
 	// never stored and never sent between dashboard and agent.

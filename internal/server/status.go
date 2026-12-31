@@ -26,6 +26,8 @@ const (
 	StatusBackingUp  Status = "backingup"
 	StatusRestoring  Status = "restoring"
 	StatusImporting  Status = "importing"
+	StatusMoving     Status = "moving"  // locked while the data is copied to another node
+	StatusMoved      Status = "moved"   // locked old copy; the server lives on another node
 	StatusUnknown    Status = "unknown" // the node is unreachable, so the real state is not known
 )
 
@@ -34,6 +36,7 @@ var statusLabel = map[Status]string{
 	StatusCrashed: "Abgestürzt", StatusMissing: "Nicht erstellt", StatusUnhealthy: "Reagiert nicht",
 	StatusStopping: "Stoppt", StatusUpdating: "Aktualisiert", StatusInstalling: "Wird eingerichtet",
 	StatusPreparing: "Wird eingerichtet", StatusBackingUp: "Sichert", StatusRestoring: "Stellt wieder her", StatusImporting: "Welt wird eingespielt", StatusUnknown: "Unbekannt",
+	StatusMoving: "Zieht um", StatusMoved: "Umgezogen",
 }
 
 func (s Status) Label() string { return statusLabel[s] }
@@ -61,9 +64,9 @@ func CrashHints() []string {
 // CSS maps the status to the prototype's pill classes.
 func (s Status) CSS() string {
 	switch s {
-	case StatusStopping, StatusUpdating, StatusInstalling, StatusUnhealthy, StatusPreparing, StatusBackingUp, StatusRestoring, StatusImporting:
+	case StatusStopping, StatusUpdating, StatusInstalling, StatusUnhealthy, StatusPreparing, StatusBackingUp, StatusRestoring, StatusImporting, StatusMoving:
 		return "starting"
-	case StatusMissing, StatusUnknown:
+	case StatusMissing, StatusUnknown, StatusMoved:
 		return "stopped"
 	}
 	return string(s)
@@ -82,7 +85,7 @@ func (s Status) Up() bool {
 
 // Busy reports a Cubeherd action in progress.
 func (s Status) Busy() bool {
-	return s == StatusStopping || s == StatusUpdating || s == StatusInstalling || s == StatusBackingUp || s == StatusRestoring || s == StatusImporting
+	return s == StatusStopping || s == StatusUpdating || s == StatusInstalling || s == StatusBackingUp || s == StatusRestoring || s == StatusImporting || s == StatusMoving
 }
 
 // Derive computes the display status. op is a running Cubeherd action ("" if none).

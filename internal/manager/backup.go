@@ -110,6 +110,11 @@ func (m *Manager) BackupPath(s *server.Server, name string) (string, error) {
 }
 
 func (m *Manager) DeleteBackup(s *server.Server, name string) error {
+	done, err := m.beginWrite(s.ID)
+	if err != nil {
+		return err
+	}
+	defer done()
 	p, err := m.BackupPath(s, name)
 	if err != nil {
 		return err
@@ -123,6 +128,9 @@ func (m *Manager) DeleteBackup(s *server.Server, name string) error {
 
 // BackupNow creates a backup in the background as the server's current operation.
 func (m *Manager) BackupNow(id, reason string) error {
+	if err := m.checkMove(id); err != nil {
+		return err
+	}
 	s, err := m.Store.Get(id)
 	if err != nil {
 		return err
@@ -556,6 +564,9 @@ func (m *Manager) commitRestore(id string, before *server.Server, sn *server.Sna
 // Restore replaces the world and configuration with a backup. The current state is saved first and brought back
 // if the restore fails. With rollback the server also goes back to the software version of the backup.
 func (m *Manager) Restore(id, name string, rollback bool) error {
+	if err := m.checkMove(id); err != nil {
+		return err
+	}
 	s, err := m.Store.Get(id)
 	if err != nil {
 		return err

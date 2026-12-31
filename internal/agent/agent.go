@@ -127,6 +127,8 @@ func fail(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, manager.ErrBusy):
 		writeErr(w, http.StatusConflict, "busy", err.Error())
+	case errors.Is(err, manager.ErrMoving):
+		writeErr(w, http.StatusConflict, "moving", err.Error())
 	case errors.Is(err, server.ErrNotFound):
 		writeErr(w, http.StatusNotFound, "notfound", err.Error())
 	case errors.Is(err, docker.ErrNotFound):
