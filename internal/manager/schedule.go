@@ -2,6 +2,7 @@ package manager
 
 import (
 	"context"
+	"errors"
 	"log"
 	"strconv"
 	"strings"
@@ -106,14 +107,15 @@ func (m *Manager) NextBackupFor(s *server.Server) time.Time {
 
 // RunScheduler sleeps until the next due backup; it does no periodic polling.
 func (m *Manager) RunScheduler(ctx context.Context) {
-	for {
+	for ctx.Err() == nil {
 		list, _ := m.Store.List()
 		loc := m.Loc()
 		now := time.Now().In(loc)
 		var next time.Time
 		var due []*server.Server
 		for _, s := range list {
-			if s.Move != nil {
+			// The stored definition decides: a copied folder is listed with the same id, but without the lock.
+			if s.Move != nil || m.checkMove(s.ID) != nil {
 				continue // whoever removes the lock wakes the scheduler
 			}
 			t := catchUp(NextBackup(s.Plan(), m.scheduleAnchor(s).In(loc), now), m.started)
@@ -125,10 +127,14 @@ func (m *Manager) RunScheduler(ctx context.Context) {
 				next = t
 			}
 		}
+		handled := false
 		for _, s := range due {
-			m.scheduledBackup(ctx, s)
+			if ctx.Err() != nil {
+				return
+			}
+			handled = m.scheduledBackup(ctx, s) || handled
 		}
-		if len(due) > 0 {
+		if handled {
 			continue // recompute after running
 		}
 		wait := 24 * time.Hour
@@ -147,21 +153,40 @@ func (m *Manager) RunScheduler(ctx context.Context) {
 	}
 }
 
-func (m *Manager) scheduledBackup(ctx context.Context, s *server.Server) {
+// scheduledBackup runs a due backup and waits for it. It returns false when the server is locked by a move: that is
+// no attempt, so the run is due again after an unlock, and the caller must not retry before the next wake-up.
+func (m *Manager) scheduledBackup(ctx context.Context, s *server.Server) bool {
 	if m.checkMove(s.ID) != nil {
-		return // locked while other servers were backed up; no attempt, so the run is due again after an unlock
+		return false // locked while other servers were backed up
 	}
 	m.mu.Lock()
+	previous, tried := m.attempts[s.ID]
 	m.attempts[s.ID] = time.Now()
 	m.mu.Unlock()
+	forget := func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if tried {
+			m.attempts[s.ID] = previous
+		} else {
+			delete(m.attempts, s.ID)
+		}
+	}
 	v := m.View(ctx, s, false)
 	if s.Plan().OnlyIfActive && (!v.Status.Up() || v.Status == server.StatusPaused) {
+		if m.checkMove(s.ID) != nil {
+			forget() // it is down because of the move
+			return false
+		}
 		log.Printf("%s: scheduled backup skipped (%s)", s.ID, v.Status)
-		return
+		return true
 	}
-	if err := m.BackupNow(s.ID, ReasonSchedule); err != nil {
+	if err := m.BackupNow(s.ID, ReasonSchedule); errors.Is(err, ErrMoving) {
+		forget() // locked since the check above
+		return false
+	} else if err != nil {
 		log.Printf("%s: scheduled backup not started: %v", s.ID, err)
-		return
+		return true
 	}
 	// Run scheduled backups one after another to keep the load low.
 	if o := m.Op(s.ID); o != nil {
@@ -173,11 +198,12 @@ func (m *Manager) scheduledBackup(ctx context.Context, s *server.Server) {
 			select {
 			case <-ch:
 			case <-ctx.Done():
-				return
+				return true
 			}
 		}
 		if o.Err != nil {
 			log.Printf("%s: scheduled backup failed: %v", s.ID, o.Err)
 		}
 	}
+	return true
 }

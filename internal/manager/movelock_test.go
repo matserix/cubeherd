@@ -373,6 +373,144 @@ func TestMoveLockRace(t *testing.T) {
 	}
 }
 
+// waitSchedulerSleeps returns once the scheduler sleeps. It takes a wake-up only then, so two of them pass only if
+// it neither spins nor hangs.
+func waitSchedulerSleeps(t *testing.T, m *Manager) {
+	t.Helper()
+	timeout := time.After(5 * time.Second)
+	for range 2 {
+		select {
+		case m.wake <- struct{}{}:
+		case <-timeout:
+			t.Fatal("the scheduler does not get to sleep")
+		}
+	}
+	for len(m.wake) > 0 {
+		select {
+		case <-time.After(time.Millisecond):
+		case <-timeout:
+			t.Fatal("the scheduler does not get to sleep")
+		}
+	}
+}
+
+// overdue gives the stored server a plan whose run is due now.
+func overdue(t *testing.T, m *Manager, s *server.Server, onlyIfActive bool) {
+	t.Helper()
+	s.Backup = &server.BackupPlan{Interval: "daily", Time: "04:00", Keep: 7, OnlyIfActive: onlyIfActive}
+	if err := m.Store.Save(s, m.globals()); err != nil {
+		t.Fatal(err)
+	}
+	m.started = time.Now().Add(-24 * time.Hour)
+	if m.NextBackupFor(s).After(time.Now()) {
+		t.Fatal("the fixture has no overdue backup")
+	}
+}
+
+func (m *Manager) attempt(id string) time.Time {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.attempts[id]
+}
+
+// A copied folder is listed under the id of the original but does not carry its lock. The scheduler must neither
+// back it up nor spin on it, and still end with its context.
+func TestSchedulerSleepsWithCopyOfLockedServer(t *testing.T) {
+	m, s, d := lockFixture(t)
+	overdue(t, m, s, false)
+	def, err := os.ReadFile(filepath.Join(m.Store.Dir(s.ID), "cubeherd.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dup := m.Store.Dir(s.ID) + "-copy"
+	if err := os.MkdirAll(dup, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dup, "cubeherd.json"), def, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lockMove(t, m, s.ID, server.MoveMoved)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	stopped := make(chan struct{})
+	go func() { m.RunScheduler(ctx); close(stopped) }()
+	waitSchedulerSleeps(t, m)
+	cancel()
+	select {
+	case <-stopped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the scheduler ignores the end of its context")
+	}
+	if m.Op(s.ID) != nil || !m.attempt(s.ID).IsZero() || len(d.list()) > 0 {
+		t.Errorf("op %v, attempt %s, Docker %v; want none", m.Op(s.ID), m.attempt(s.ID), d.list())
+	}
+}
+
+// The lock arrives after the scheduler's check. The run must stay due for the time after an unlock.
+func TestSchedulerKeepsRunLostToLock(t *testing.T) {
+	for name, c := range map[string]struct {
+		onlyIfActive bool
+		container    string
+		previous     time.Time
+	}{
+		"refused":                       {false, `{"State":{"Status":"running","Running":true}}`, time.Time{}},
+		"refused with earlier attempt":  {false, `{"State":{"Status":"running","Running":true}}`, time.Now().Add(-72 * time.Hour)},
+		"stopped by the move meanwhile": {true, `{"State":{"Status":"exited"}}`, time.Time{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, s, _ := lockFixture(t)
+			overdue(t, m, s, c.onlyIfActive)
+			if !c.previous.IsZero() {
+				m.attempts[s.ID] = c.previous
+			}
+			// The scheduler inspects the container between its check and the backup.
+			var once sync.Once
+			inspected := make(chan struct{})
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				once.Do(func() { lockMove(t, m, s.ID, server.MoveMoving); close(inspected) })
+				io.WriteString(w, c.container)
+			}))
+			defer srv.Close()
+			t.Setenv("DOCKER_HOST", "tcp://"+strings.TrimPrefix(srv.URL, "http://"))
+			dc, err := docker.New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			m.Docker = dc
+
+			ctx, cancel := context.WithCancel(context.Background())
+			stopped := make(chan struct{})
+			go func() { m.RunScheduler(ctx); close(stopped) }()
+			defer func() { cancel(); <-stopped }()
+			select {
+			case <-inspected:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the due backup was not tried")
+			}
+			waitSchedulerSleeps(t, m)
+			if got := m.attempt(s.ID); !got.Equal(c.previous) {
+				t.Errorf("attempt = %s, want %s", got, c.previous)
+			}
+			if m.Op(s.ID) != nil {
+				t.Error("an operation was started")
+			}
+		})
+	}
+}
+
+func TestSchedulerStartsNothingAfterItsContextEnded(t *testing.T) {
+	m, s, _ := lockFixture(t)
+	overdue(t, m, s, false)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	m.RunScheduler(ctx)
+	if m.Op(s.ID) != nil {
+		t.Error("a backup was started")
+		waitOp(t, m, s.ID)
+	}
+}
+
 func TestMoveLockKeepsSchedulerAndQuotaQuiet(t *testing.T) {
 	old := quotaUnit
 	quotaUnit = 1
@@ -402,19 +540,7 @@ func TestMoveLockKeepsSchedulerAndQuotaQuiet(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			stopped := make(chan struct{})
 			go func() { m.RunScheduler(ctx); close(stopped) }()
-			// The scheduler takes a wake-up only when it sleeps, so two of them pass only if it does not spin or hang.
-			for range 2 {
-				select {
-				case m.wake <- struct{}{}:
-				case <-time.After(5 * time.Second):
-					t.Fatal("the scheduler does not get to sleep")
-				}
-			}
-			for deadline := time.Now().Add(5 * time.Second); len(m.wake) > 0; time.Sleep(time.Millisecond) {
-				if time.Now().After(deadline) {
-					t.Fatal("the scheduler does not get to sleep")
-				}
-			}
+			waitSchedulerSleeps(t, m)
 			m.checkQuotas(ctx)
 			m.scheduledBackup(ctx, s) // the list of due servers may be older than the lock
 			cancel()
