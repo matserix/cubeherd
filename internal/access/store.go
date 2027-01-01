@@ -653,6 +653,35 @@ func (s *Store) DeleteGrant(id int64) error {
 	})
 }
 
+// MoveServerGrants gives the grants on a server to its new node after a move. Grants that (to, server) has by then
+// stay, and one that would be there twice (same principal, role and expiry) is dropped, so it can be repeated. An
+// empty from only clears (to, server): that removes what an earlier server of that name has left, before the move.
+func (s *Store) MoveServerGrants(from, to, server string) error {
+	if to == "" || server == "" || from == to {
+		return errors.New("moving grants needs a server and two different nodes")
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if from == "" {
+		if _, err := tx.Exec("DELETE FROM grants WHERE scope_type='server' AND node_id=? AND server_id=?", to, server); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
+	if _, err := tx.Exec(`DELETE FROM grants WHERE scope_type='server' AND node_id=? AND server_id=? AND EXISTS (
+		SELECT 1 FROM grants t WHERE t.scope_type='server' AND t.node_id=? AND t.server_id=grants.server_id AND t.principal_type=grants.principal_type
+		AND t.principal_id=grants.principal_id AND t.role_id=grants.role_id AND t.expires_at=grants.expires_at)`, from, server, to); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("UPDATE grants SET node_id=? WHERE scope_type='server' AND node_id=? AND server_id=?", to, from, server); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // ListGrants returns every grant, including expired ones (marked by Expires in the past).
 func (s *Store) ListGrants() ([]Grant, error) {
 	rows, err := s.db.Query(`SELECT g.id, g.principal_type, g.principal_id,
