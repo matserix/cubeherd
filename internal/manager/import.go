@@ -20,6 +20,12 @@ func isItzg(image string) bool {
 	return strings.HasPrefix(image, server.Image) || strings.HasPrefix(image, "docker.io/"+server.Image)
 }
 
+// isHelper reports whether name belongs to a one-off container of a server on this host (see helperName).
+func (m *Manager) isHelper(name string) bool {
+	id, _, ok := strings.Cut(strings.TrimPrefix(name, "mc-"), ".")
+	return ok && strings.HasPrefix(name, "mc-") && m.ServerExists(id)
+}
+
 // Discover lists itzg containers without a cubeherd.id label.
 func (m *Manager) Discover(ctx context.Context) []Unmanaged {
 	list, err := m.Docker.List(ctx, true, nil)
@@ -28,7 +34,7 @@ func (m *Manager) Discover(ctx context.Context) []Unmanaged {
 	}
 	var out []Unmanaged
 	for _, c := range list {
-		if !isItzg(c.Image) || c.Labels["cubeherd.id"] != "" || strings.HasSuffix(c.Name(), "-cubeherd-alt") {
+		if !isItzg(c.Image) || c.Labels["cubeherd.id"] != "" || strings.HasSuffix(c.Name(), "-cubeherd-alt") || m.isHelper(c.Name()) {
 			continue
 		}
 		u := Unmanaged{ID: c.ID, Name: c.Name(), Image: c.Image, State: c.State}
