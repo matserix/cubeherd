@@ -229,7 +229,7 @@ func (m *Manager) backupRun(ctx context.Context, s *server.Server, o *Op, reason
 		}
 		cmd = exec.CommandContext(ctx, "docker", append([]string{"exec", "-e", env, s.Container(), "nice"}, tarArgs...)...)
 	} else {
-		cmd = exec.CommandContext(ctx, "docker", append([]string{"run", "--rm", "-e", env, "--entrypoint", "nice",
+		cmd = exec.CommandContext(ctx, "docker", append([]string{"run", "--rm", "--label", helperLabel, "-e", env, "--entrypoint", "nice",
 			"-v", m.dataMount(s) + ":/data:ro", s.ImageRef()}, tarArgs...)...)
 	}
 	o.add("[cubeherd] " + m.t("Erstelle Backup %s", name))
@@ -438,6 +438,10 @@ func (m *Manager) removeHelper(name string) error {
 	}
 }
 
+// helperLabel marks every container that Cubeherd starts with "docker run" for a single task, so Discover can tell it
+// from a server. Those of "docker compose run" have the cubeherd.id of their service.
+const helperLabel = "cubeherd.helper"
+
 // helperName names a one-off container of a server. Server IDs have no dots, so it never collides with a server.
 func helperName(s *server.Server, task string) string { return s.Container() + "." + task }
 
@@ -463,7 +467,7 @@ func (m *Manager) extract(ctx context.Context, s *server.Server, name string) er
 	}
 	helper := helperName(s, "restore")
 	return m.runHelper(helper, func() error {
-		cmd := exec.CommandContext(ctx, "docker", "run", "--rm", "--name", helper, "-e", "F="+name, "-e", "PACK="+pack,
+		cmd := exec.CommandContext(ctx, "docker", "run", "--rm", "--label", helperLabel, "--name", helper, "-e", "F="+name, "-e", "PACK="+pack,
 			"-v", m.dataMount(s)+":/data", "-v", m.BackupDir(s)+":/b:ro", "--entrypoint", "sh", s.ImageRef(), "-c", restoreScript)
 		var stderr bytes.Buffer
 		cmd.Stdout, cmd.Stderr = io.Discard, &stderr

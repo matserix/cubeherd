@@ -49,6 +49,34 @@ func TestHostFolderSizes(t *testing.T) {
 	}
 }
 
+// wantListed fails unless sizes has exactly the folders that List shows for the root of s, which must be cut off.
+func wantListed(t *testing.T, m *Manager, s *server.Server, sizes map[string]int64) {
+	t.Helper()
+	entries, truncated, err := m.List(context.Background(), s, "")
+	if err != nil || !truncated || len(entries) != maxEntries {
+		t.Fatalf("List = %d entries, truncated %v, %v", len(entries), truncated, err)
+	}
+	if len(sizes) != maxEntries {
+		t.Errorf("%d sizes, want %d", len(sizes), maxEntries)
+	}
+	for _, e := range entries {
+		if _, ok := sizes[e.Name]; !ok {
+			t.Errorf("no size for the listed folder %q", e.Name)
+		}
+	}
+}
+
+func TestFolderSizesOnlyOfListedFolders(t *testing.T) {
+	m, s, dir := hostServer(t)
+	for i := range maxEntries + 50 {
+		write(t, filepath.Join(dir, strconv.Itoa(i), "x"), "1")
+	}
+	write(t, filepath.Join(dir, "a.txt"), "1")
+	got, err := m.FolderSizes(context.Background(), s, "")
+	check(t, err)
+	wantListed(t, m, s, got)
+}
+
 func TestFolderSizesLeaveOutWhatTheyCannotRead(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root reads everything")
@@ -143,11 +171,26 @@ folder/x'`, "run", "--rm", "-i", "--name", s.ID+"-sh", "--network", "none", "-v"
 			t.Errorf("sizes in %s = %v, want an error", rel, got)
 		}
 	}
-	// Many seconds of work, so the scan is given up in the middle.
-	run(t, "", "run", "--rm", "--name", s.ID+"-sh", "--network", "none", "-v", s.DataVol+":/data", "--entrypoint", "sh", s.ImageRef(), "-c", "cd /data && seq 20000 | xargs mkdir")
-	cctx, cancel := context.WithTimeout(ctx, time.Second)
+	// More folders than are listed, and enough files that the scan can be given up in the middle.
+	run(t, "", "run", "--rm", "--name", s.ID+"-sh", "--network", "none", "-v", s.DataVol+":/data", "--entrypoint", "sh", s.ImageRef(), "-c", "cd /data && seq 2000 | xargs mkdir && mkdir 1/big && cd 1/big && seq 300000 | xargs touch")
+	got, err = m.FolderSizes(ctx, s, "")
+	check(t, err)
+	wantListed(t, m, s, got)
+	cctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	if _, err := m.FolderSizes(cctx, s, ""); !errors.Is(err, context.DeadlineExceeded) {
+	done := make(chan error, 1)
+	go func() {
+		_, err := m.FolderSizes(cctx, s, "")
+		done <- err
+	}()
+	helpers := []string{"ps", "-q", "--filter", "label=" + helperLabel, "--filter", "name=" + s.ID + ".size-"}
+	for deadline := time.Now().Add(20 * time.Second); run(t, "", helpers...) == ""; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("no labelled helper was seen")
+		}
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Errorf("a scan that is given up = %v", err)
 	}
 	if out := run(t, "", "ps", "-aq", "--filter", "name="+s.ID); out != "" {

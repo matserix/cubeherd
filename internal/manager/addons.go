@@ -154,7 +154,7 @@ func (m *Manager) writeDataFile(ctx context.Context, s *server.Server, rel strin
 		}
 		return renameAt(fdir, tmp, leaf)
 	}
-	cmd := exec.CommandContext(ctx, "docker", "run", "--rm", "-i", "-e", "P=/data/"+rel, "-v", s.DataVol+":/data",
+	cmd := exec.CommandContext(ctx, "docker", "run", "--rm", "--label", helperLabel, "-i", "-e", "P=/data/"+rel, "-v", s.DataVol+":/data",
 		"--entrypoint", "sh", s.ImageRef(), "-c", `mkdir -p "$(dirname "$P")" && cat > "$P.part" && mv "$P.part" "$P" && chown 1000:1000 "$P"`)
 	var stderr bytes.Buffer
 	cmd.Stdin, cmd.Stderr = r, &stderr
@@ -194,7 +194,7 @@ func (m *Manager) removeDataFile(ctx context.Context, s *server.Server, rel stri
 		defer d.Close()
 		return removeAt(d, leaf)
 	}
-	cmd := exec.CommandContext(ctx, "docker", "run", "--rm", "-e", "P=/data/"+rel, "-v", s.DataVol+":/data",
+	cmd := exec.CommandContext(ctx, "docker", "run", "--rm", "--label", helperLabel, "-e", "P=/data/"+rel, "-v", s.DataVol+":/data",
 		"--entrypoint", "sh", s.ImageRef(), "-c", `rm -f "$P"`)
 	return cmd.Run()
 }

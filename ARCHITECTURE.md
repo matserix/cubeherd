@@ -203,7 +203,7 @@ internal/web          handlers, templates, SSE, static assets
   reads open files non-blocking and accept regular files only (no FIFOs or devices), and `ReadText`/`ReadDataFile` cap the bytes read (1 MB), not just the size `stat` reports.
 - Routes reachable without a session (`POST /login`, `/setup`) get a 64 KB body limit and a 15 s read deadline; the server-wide read timeout stays off because world uploads can take hours.
   `/setup` hands out a session only to the request whose password was actually stored.
-- Folder sizes: the list appears first, a second request (`files/sizes`) adds up what is in each listed folder: the logical size of everything but folders, as in the list. Links count
+- Folder sizes: the list appears first, a second request (`files/sizes`) adds up what is in each listed folder (not those cut off after 1000 entries): the logical size of everything but folders, as in the list. Links count
   as themselves and are never followed. Host folders are walked by file descriptor, Docker volumes by `find` in a read-only helper container. A node runs two scans at a time and gives each 45 s including
   the wait; leaving the folder cancels it. A folder that could not be read completely, or an agent that does not know the request, shows "—" instead of a sum that is too small.
 - Editor for UTF-8 text files up to 1 MB; larger or binary files can only be downloaded. Windows line endings are normalized on save.

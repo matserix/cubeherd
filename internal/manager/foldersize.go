@@ -25,8 +25,8 @@ const (
 
 var scanSlots = make(chan struct{}, maxScans)
 
-// FolderSizes adds up the logical size of everything but folders below each folder in rel. Symlinks count as
-// themselves, like in List, and are not followed. A folder that could not be read completely is left out, and so are
+// FolderSizes adds up the logical size of everything but folders below each folder that List shows for rel; those cut
+// off there are not scanned. Symlinks count as themselves, like in List, and are not followed. A folder that could not be read completely is left out, and so are
 // those that were not reached in time: a partial sum would look exact.
 func (m *Manager) FolderSizes(ctx context.Context, s *server.Server, rel string) (map[string]int64, error) {
 	sctx, cancel := context.WithTimeout(ctx, ScanBudget)
@@ -50,32 +50,44 @@ func (m *Manager) FolderSizes(ctx context.Context, s *server.Server, rel string)
 	if err != nil && sctx.Err() == nil {
 		return nil, err
 	}
-	for name := range sizes {
-		if !utf8.ValidString(name) { // JSON would replace the bytes, and two names could become one
-			delete(sizes, name)
-		}
-	}
 	return sizes, nil
 }
 
+// listedFolders returns the names of the folders that List shows for rel, in the same order.
+func (m *Manager) listedFolders(ctx context.Context, s *server.Server, rel string) ([]string, error) {
+	entries, _, err := m.List(ctx, s, rel)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, e := range entries {
+		if e.Dir && utf8.ValidString(e.Name) { // JSON would replace the bytes, and two names could become one
+			names = append(names, e.Name)
+		}
+	}
+	return names, nil
+}
+
 func (m *Manager) hostFolderSizes(ctx context.Context, s *server.Server, rel string) (map[string]int64, error) {
+	names, err := m.listedFolders(ctx, s, rel)
+	if err != nil {
+		return nil, err
+	}
 	dir, err := m.openDataDir(s, rel)
 	if err != nil {
 		return nil, err
 	}
 	defer dir.Close()
 	sizes := map[string]int64{}
-	err = eachEntry(ctx, dir, func(name string) error {
-		_, _, isDir, err := statLeaf(dir, name)
-		if err != nil || !isDir {
-			return nil
+	for _, name := range names {
+		if ctx.Err() != nil {
+			break
 		}
 		if n, err := treeSize(ctx, dir, name, 1); err == nil {
 			sizes[name] = n
 		}
-		return ctx.Err()
-	})
-	return sizes, err
+	}
+	return sizes, ctx.Err()
 }
 
 // treeSize adds up the folder name inside parent. Each step goes through a file descriptor and never follows a
@@ -125,11 +137,12 @@ func eachEntry(ctx context.Context, dir *os.File, fn func(name string) error) er
 	}
 }
 
-// volumeScript prints, each with a NUL at the end, "D<name>" for a folder, the sizes of what is in it, and "E<exit
-// code of find>". A symlink anywhere in the path ($1) makes it fail.
+// volumeScript scans the folders $2, $3, … in the folder $1. It prints, each with a NUL at the end, "D<name>" for a folder, the sizes of what is in it, and "E<exit
+// code of find>". A symlink anywhere in $1 makes it fail.
 const volumeScript = `cd -P "/data/$1" && [ "$(pwd -P)" = "/data${1:+/$1}" ] || exit 1
-for d in * .[!.]* ..?*; do
-	[ -d "$d" ] && [ ! -L "$d" ] || continue
+shift
+for d do
+	[ -d "./$d" ] && [ ! -L "./$d" ] || continue
 	printf 'D%s\0' "$d"
 	find "./$d" -ignore_readdir_race ! -type d -printf '%s\0' 2>/dev/null
 	printf 'E%s\0' $?
@@ -143,9 +156,15 @@ func (m *Manager) volumeFolderSizes(ctx context.Context, s *server.Server, rel s
 	if err != nil {
 		return nil, err
 	}
+	// After moveMount: List would create a missing volume.
+	names, err := m.listedFolders(ctx, s, rel)
+	if err != nil {
+		return nil, err
+	}
 	sum := folderSum{sizes: map[string]int64{}}
 	task := fmt.Sprintf("size-%d", time.Now().UnixNano())
-	err = m.moveHelper(ctx, s, task, s.ImageRef(), mount, nil, &sum, "nice", "-n", "19", "sh", "-c", volumeScript, "sh", rel)
+	command := append([]string{"nice", "-n", "19", "sh", "-c", volumeScript, "sh", rel}, names...)
+	err = m.moveHelper(ctx, s, task, s.ImageRef(), mount, nil, &sum, command...)
 	return sum.sizes, err
 }
 

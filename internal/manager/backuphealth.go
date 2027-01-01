@@ -98,7 +98,7 @@ nice -n 19 ionice -c3 tar -I zstd -tf "/b/$F" >/dev/null`
 // verifyArchive checks that a local archive can be read completely. It runs in a short-lived container of the
 // server's image (which ships tar and zstd), like the restore does.
 func (m *Manager) verifyArchive(ctx context.Context, s *server.Server, dir, name string) error {
-	cmd := exec.CommandContext(ctx, "docker", "run", "--rm", "-e", "F="+name, "-v", dir+":/b:ro",
+	cmd := exec.CommandContext(ctx, "docker", "run", "--rm", "--label", helperLabel, "-e", "F="+name, "-v", dir+":/b:ro",
 		"--entrypoint", "sh", s.ImageRef(), "-c", verifyScript)
 	var stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = nil, &stderr
