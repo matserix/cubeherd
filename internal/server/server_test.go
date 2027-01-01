@@ -255,7 +255,7 @@ func TestComposeHardening(t *testing.T) {
 		t.Fatal("the profile is off by default")
 	}
 	c := Compose(s, Globals{Hardening: &Hardening{}})
-	for _, want := range []string{"cap_drop:\n      - ALL", "no-new-privileges:true", "pids_limit: 1024", "init: true", "max-size: \"10m\"", "/tmp:size=256m", "nofile:"} {
+	for _, want := range []string{"cap_drop:\n      - ALL", "      - KILL\n", "no-new-privileges:true", "pids_limit: 1024", "init: true", "max-size: \"10m\"", "/tmp:size=256m", "nofile:"} {
 		if !strings.Contains(c, want) {
 			t.Errorf("missing %q in\n%s", want, c)
 		}

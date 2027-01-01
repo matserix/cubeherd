@@ -54,7 +54,8 @@ func Compose(s *Server, g Globals) string {
 // writeHardening adds the settings that shrink what a container can do to the host and to its neighbours: no
 // capabilities beyond what the image needs to drop to its own user, no privilege gain, bounded processes, files and
 // log size, a small private /tmp and a proper init. The image's entrypoint starts as root to fix ownership of /data
-// and then runs the server as an unprivileged user, which is why a few capabilities remain.
+// and then runs the server as an unprivileged user, which is why a few capabilities remain. Without KILL the init
+// process, which stays root, could not pass the stop signal on to that user, and the world would not be saved.
 func writeHardening(b *strings.Builder, s *Server, h *Hardening, q func(string) string) {
 	pids, logMB, nofile := h.PidsLimit, h.LogMaxMB, h.NoFile
 	if pids <= 0 {
@@ -71,7 +72,7 @@ func writeHardening(b *strings.Builder, s *Server, h *Hardening, q func(string) 
 	}
 	b.WriteString("    init: true\n")
 	b.WriteString("    cap_drop:\n      - ALL\n    cap_add:\n")
-	for _, c := range []string{"CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID"} {
+	for _, c := range []string{"CHOWN", "DAC_OVERRIDE", "FOWNER", "KILL", "SETGID", "SETUID"} {
 		fmt.Fprintf(b, "      - %s\n", c)
 	}
 	if s.Autopause {
