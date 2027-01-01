@@ -33,6 +33,7 @@ type fake struct {
 	node.Backups
 	node.Host
 	node.Metrics
+	node.Transfer
 	started    []string
 	err        error
 	logs       []string

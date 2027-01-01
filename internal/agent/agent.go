@@ -29,6 +29,7 @@ type Backend interface {
 	node.Backups
 	node.Host
 	node.Metrics
+	node.Transfer
 
 	// ApplyConfig takes over the global settings the dashboard pushes.
 	ApplyConfig(c api.Config) error
@@ -96,7 +97,7 @@ func (a *Agent) guard(next http.Handler) http.Handler {
 
 func (a *Agent) info(w http.ResponseWriter, r *http.Request) {
 	hn, _ := os.Hostname()
-	in := api.Info{Version: a.Version, API: api.Version, Hostname: hn, DockerHost: a.B.DockerHost(), DataDir: a.DataDir, Timezone: a.B.Loc().String(), ArchiveDir: a.B.ArchiveDir()}
+	in := api.Info{Version: a.Version, API: api.Version, Hostname: hn, DockerHost: a.B.DockerHost(), DataDir: a.DataDir, Timezone: a.B.Loc().String(), ArchiveDir: a.B.ArchiveDir(), Transfer: true}
 	if di, err := a.B.DockerInfo(r.Context()); err != nil {
 		in.DockerErr = err.Error()
 	} else {
@@ -122,24 +123,33 @@ func writeErr(w http.ResponseWriter, code int, kind, msg string) {
 	writeJSON(w, code, api.Error{Error: msg, Code: kind})
 }
 
-// fail maps well-known errors to a status and a code the client turns back into the same error.
 func fail(w http.ResponseWriter, err error) {
+	status, e := wireError(err)
+	writeJSON(w, status, e)
+}
+
+// wireError maps well-known errors to a status and a code the client turns back into the same error.
+func wireError(err error) (status int, e api.Error) {
+	e.Error = err.Error()
 	switch {
 	case errors.Is(err, manager.ErrBusy):
-		writeErr(w, http.StatusConflict, "busy", err.Error())
+		status, e.Code = http.StatusConflict, "busy"
 	case errors.Is(err, manager.ErrMoving):
-		writeErr(w, http.StatusConflict, "moving", err.Error())
+		status, e.Code = http.StatusConflict, "moving"
+	case errors.Is(err, manager.ErrHasRun):
+		status, e.Code = http.StatusConflict, "hasrun"
 	case errors.Is(err, server.ErrNotFound):
-		writeErr(w, http.StatusNotFound, "notfound", err.Error())
+		status, e.Code = http.StatusNotFound, "notfound"
 	case errors.Is(err, docker.ErrNotFound):
-		writeErr(w, http.StatusNotFound, "dockernotfound", err.Error())
+		status, e.Code = http.StatusNotFound, "dockernotfound"
 	case errors.Is(err, manager.ErrOutside):
-		writeErr(w, http.StatusBadRequest, "outside", err.Error())
+		status, e.Code = http.StatusBadRequest, "outside"
 	case errors.Is(err, manager.ErrNoWorld):
-		writeErr(w, http.StatusUnprocessableEntity, "noworld", err.Error())
+		status, e.Code = http.StatusUnprocessableEntity, "noworld"
 	case errors.Is(err, fs.ErrNotExist):
-		writeErr(w, http.StatusNotFound, "notexist", err.Error())
+		status, e.Code = http.StatusNotFound, "notexist"
 	default:
-		writeErr(w, http.StatusInternalServerError, "", err.Error())
+		status, e.Code = http.StatusInternalServerError, ""
 	}
+	return status, e
 }

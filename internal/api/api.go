@@ -127,6 +127,13 @@ type TransferReport struct {
 	Errors, Warnings []string
 }
 
+// TransferStarted is the reply to a start request, which reports Ran also when it failed. Without a clear "false" from
+// the agent, the server counts as having run.
+type TransferStarted struct {
+	Ran   bool
+	Error *Error `json:",omitempty"`
+}
+
 // Health is the backup banner of a server.
 type Health struct {
 	Level  string // ok | warn | crit | off
@@ -137,7 +144,7 @@ type Health struct {
 // Error is the JSON body of a failed request.
 type Error struct {
 	Error string
-	Code  string // busy | notfound | dockernotfound | outside | noworld | notexist | "" for anything else
+	Code  string // busy | moving | hasrun | notfound | dockernotfound | outside | noworld | notexist | "" for anything else
 }
 
 // Fingerprint is the SHA-256 of a certificate's DER bytes as lower-case hex pairs joined by colons.

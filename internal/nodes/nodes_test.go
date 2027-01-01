@@ -4,8 +4,10 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -31,6 +33,7 @@ type fakeNode struct {
 	node.Backups
 	node.Host
 	node.Metrics
+	node.Transfer
 	name   string
 	pushed atomic.Int32
 	last   atomic.Pointer[api.Config]
@@ -322,5 +325,53 @@ func TestRecorderSettingIsPushedOnlyWhenTheDashboardManagesIt(t *testing.T) {
 	reg.Refresh(context.Background(), false, 0)
 	if m := a.node.last.Load().Metrics; m == nil || m.Enabled {
 		t.Fatalf("switching off is pushed as well: %+v", m)
+	}
+}
+
+func TestTransferSupportIsKnownPerNode(t *testing.T) {
+	a := startAgent(t, "vps", "tok", "1.0.0")
+	old := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path { // as an agent from before Info.Transfer answers
+		case "/v1/info":
+			io.WriteString(w, `{"Version":"0.12.0","API":1,"DockerOK":true}`)
+		case "/v1/servers":
+			io.WriteString(w, "[]")
+		default:
+			io.WriteString(w, "{}")
+		}
+	}))
+	defer old.Close()
+	reg, cfg := newRegistry(t, &fakeNode{name: "home"}, "1.0.0")
+	cfg.Update(func(s *config.Settings) {
+		s.Nodes = []config.Node{
+			{ID: "vps", Name: "VPS", Addr: a.addr, Token: "tok", Fingerprint: a.fp},
+			{ID: "old", Name: "Old", Addr: old.URL, Token: "tok", Fingerprint: api.Fingerprint(old.Certificate().Raw)},
+		}
+	})
+	got := reg.Refresh(context.Background(), false, 0)
+	if got[2].Status.State != nodes.Outdated {
+		t.Fatalf("the old agent is not reachable: %+v", got[2].Status)
+	}
+	if !got[0].Status.Transfer || !got[1].Status.Transfer || got[2].Status.Transfer {
+		t.Fatalf("Transfer: local %v, current agent %v, old agent %v", got[0].Status.Transfer, got[1].Status.Transfer, got[2].Status.Transfer)
+	}
+	if !reg.Status(context.Background(), "vps").Transfer {
+		t.Fatal("Status does not carry Transfer")
+	}
+}
+
+func TestStatusOfTheLocalNode(t *testing.T) {
+	reg, _ := newRegistry(t, &fakeNode{name: "home"}, "1.0.0")
+	got, want := reg.Status(context.Background(), nodes.LocalID), reg.Refresh(context.Background(), false, 0)[0].Status
+	if got.LastSeen.IsZero() {
+		t.Fatal("LastSeen is not set")
+	}
+	got.LastSeen, want.LastSeen = time.Time{}, time.Time{}
+	if got != want || got.State != nodes.Online || !got.Transfer {
+		t.Fatalf("Status = %+v, Refresh says %+v", got, want)
+	}
+	none, _ := newRegistry(t, nil, "1.0.0")
+	if st := none.Status(context.Background(), nodes.LocalID); st.State != nodes.Offline || st.Transfer {
+		t.Fatalf("without a local node: %+v", st)
 	}
 }

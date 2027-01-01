@@ -28,6 +28,7 @@ type Node interface {
 	Backups
 	Host
 	Metrics
+	Transfer
 }
 
 // Servers covers definitions, status and lifecycle.
@@ -126,8 +127,6 @@ type Metrics interface {
 // Transfer covers moving a server to another node: the source is locked, copied and later deleted, the target is
 // staged, filled and started. The methods are synchronous. move is the id of the move; a method refuses a server
 // that is not part of it. Repeating a call that succeeded is harmless, and ErrBusy means "try again later".
-//
-// It is not part of Node yet, because the remote client does not implement it.
 type Transfer interface {
 	// TransferSource measures the server on the source.
 	TransferSource(ctx context.Context, id string) (api.TransferSource, error)
@@ -160,8 +159,6 @@ type Transfer interface {
 	// TransferDelete removes the old copy from the source. External data and backups stay.
 	TransferDelete(ctx context.Context, id, move string) error
 }
-
-var _ Transfer = (*manager.Manager)(nil)
 
 // Host covers the machine itself.
 type Host interface {
