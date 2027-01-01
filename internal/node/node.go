@@ -76,6 +76,9 @@ type Files interface {
 	Paths(s *server.Server) api.Paths
 	ArchiveDir() string
 	List(ctx context.Context, s *server.Server, rel string) ([]api.Entry, bool, error)
+	// FolderSizes adds up what is in each folder that List shows for rel. A folder that could not be read completely, or
+	// in time, is missing from the result.
+	FolderSizes(ctx context.Context, s *server.Server, rel string) (map[string]int64, error)
 	Stat(ctx context.Context, s *server.Server, rel string) (api.Entry, error)
 	Open(ctx context.Context, s *server.Server, rel string, w io.Writer) error
 	ReadText(ctx context.Context, s *server.Server, rel string) (string, bool, error)

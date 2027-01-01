@@ -479,4 +479,7 @@ func TestOldAgentReportsUnsupported(t *testing.T) {
 	if _, err := c.NodeHistory(context.Background(), time.Now().Add(-time.Hour), time.Now(), 100); !errors.Is(err, remote.ErrUnsupported) {
 		t.Fatalf("err = %v, want ErrUnsupported", err)
 	}
+	if _, err := c.FolderSizes(context.Background(), &server.Server{ID: "survival"}, ""); !errors.Is(err, remote.ErrUnsupported) {
+		t.Fatalf("folder sizes: err = %v, want ErrUnsupported", err)
+	}
 }

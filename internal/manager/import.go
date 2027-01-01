@@ -20,7 +20,7 @@ func isItzg(image string) bool {
 	return strings.HasPrefix(image, server.Image) || strings.HasPrefix(image, "docker.io/"+server.Image)
 }
 
-// Discover lists itzg containers without a cubeherd.id label.
+// Discover lists itzg containers that are neither a managed server nor a helper of Cubeherd.
 func (m *Manager) Discover(ctx context.Context) []Unmanaged {
 	list, err := m.Docker.List(ctx, true, nil)
 	if err != nil {
@@ -28,7 +28,8 @@ func (m *Manager) Discover(ctx context.Context) []Unmanaged {
 	}
 	var out []Unmanaged
 	for _, c := range list {
-		if !isItzg(c.Image) || c.Labels["cubeherd.id"] != "" || strings.HasSuffix(c.Name(), "-cubeherd-alt") {
+		_, helper := c.Labels[helperLabel]
+		if !isItzg(c.Image) || helper || c.Labels["cubeherd.id"] != "" || strings.HasSuffix(c.Name(), "-cubeherd-alt") {
 			continue
 		}
 		u := Unmanaged{ID: c.ID, Name: c.Name(), Image: c.Image, State: c.State}

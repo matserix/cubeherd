@@ -69,6 +69,15 @@ func (c *Client) List(ctx context.Context, s *server.Server, rel string) ([]api.
 	return l.Entries, l.Truncated, err
 }
 
+// FolderSizes allows the agent more than its own limit for a scan, which takes longer than other requests.
+func (c *Client) FolderSizes(ctx context.Context, s *server.Server, rel string) (map[string]int64, error) {
+	ctx, cancel := context.WithTimeout(ctx, manager.ScanBudget+5*time.Second)
+	defer cancel()
+	var f api.FolderSizes
+	err := c.send(ctx, http.MethodGet, srv(s)+"/files/sizes?"+q("path", rel), nil, &f)
+	return f.Sizes, err
+}
+
 func (c *Client) Stat(ctx context.Context, s *server.Server, rel string) (api.Entry, error) {
 	var e api.Entry
 	return e, c.send(ctx, http.MethodGet, srv(s)+"/files/stat?"+q("path", rel), nil, &e)

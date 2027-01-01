@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design mock: folder sizes in Files · Cubeherd</title>
+<!-- Design mock only. Uses the real stylesheet and the markup of the tabFiles/fileTree templates; all data is fake.
+     Link to a view: files.html#state=live|loaded|loading|partial|unavailable&path=world&theme=light|dark -->
+<link rel="stylesheet" href="../internal/web/static/app.css">
+<style>
+  /* Proposed additions to app.css */
+  .tree .nm { min-width: 0; overflow-wrap: anywhere; }
+  .tree .sz { position: relative; flex: none; white-space: nowrap; }
+  .tree .sz.wait { animation: blink 1.6s infinite; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  /* Mock only */
+  .main { padding-bottom: 110px; }
+  .mock-bar { position: fixed; right: 16px; bottom: 16px; z-index: 50; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: calc(100vw - 32px); background: var(--surface); border: 1px solid var(--line-strong); border-radius: 8px; padding: 8px 10px; box-shadow: var(--shadow); font-size: 12px; }
+  .mock-bar .label { margin-right: 4px; }
+  .mock-bar .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--fg); }
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <aside class="side">
+    <a class="brand" href="#" style="text-decoration:none;color:inherit"><svg viewBox="0 0 24 24" aria-hidden="true" width="26" height="26"><path d="M12 2 21 7 12 12 3 7Z" fill="var(--accent-2)"/><path d="M3 7 12 12V22L3 17Z" fill="var(--accent)"/><path d="M21 7 12 12V22L21 17Z" fill="var(--accent-3)"/></svg><b>Cubeherd</b></a>
+    <nav class="nav" aria-label="Main navigation">
+      <a href="#" class="navlink"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1"/><rect x="9" y="1.5" width="5.5" height="5.5" rx="1"/><rect x="1.5" y="9" width="5.5" height="5.5" rx="1"/><rect x="9" y="9" width="5.5" height="5.5" rx="1"/></svg><span class="nav-txt">Overview</span></a>
+      <a href="#" class="navlink"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 1.5 13.5 3.5v4c0 3.2-2.3 5.6-5.5 7-3.2-1.4-5.5-3.8-5.5-7v-4Z"/><path d="M5.8 8l1.6 1.6L10.4 6.4"/></svg><span class="nav-txt">Access</span></a>
+      <a href="#" class="navlink"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="5.5" y="1.5" width="5" height="4" rx="1"/><rect x="1.5" y="10.5" width="5" height="4" rx="1"/><rect x="9.5" y="10.5" width="5" height="4" rx="1"/><path d="M8 5.5v2.5M4 10.5V8h8v2.5"/></svg><span class="nav-txt">Nodes</span></a>
+      <a href="#" class="navlink"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 3v10M3 8h10"/></svg><span class="nav-txt">New server</span></a>
+    </nav>
+    <div class="rack-wrap">
+      <div class="rack-head"><span class="label">Server</span><span class="label num">2</span></div>
+      <div class="rack">
+        <a href="#" aria-current="true"><span class="nm"><i class="dot s-running"></i><span>Creative Build</span></span><span class="meta">Running</span></a>
+        <a href="#"><span class="nm"><i class="dot s-stopped"></i><span>Survival</span></span><span class="meta">Stopped</span></a>
+      </div>
+    </div>
+    <div class="side-foot"><div class="row"><span>Cubeherd</span><span class="num">dev</span></div></div>
+  </aside>
+
+  <main class="main" id="main">
+    <section class="view">
+      <div class="srv-head">
+        <div>
+          <div class="srv-title"><h1>Creative Build</h1><span class="pill s-running">Running</span></div>
+          <div class="srv-meta"><span>Paper 1.21.4</span><span class="mono">:25565</span><span class="mono">java21</span><span class="num" id="used"></span><span>up for 2 h</span></div>
+        </div>
+        <div class="actions"><button class="btn" type="button">Restart</button><button class="btn" type="button">Stop</button><button class="btn" type="button">Update</button><button class="btn danger" type="button">Uninstall</button></div>
+      </div>
+      <div class="tabs" role="tablist">
+        <a role="tab" class="tab" href="#">Console</a><a role="tab" class="tab" href="#">Performance</a><a role="tab" class="tab" href="#">Settings</a><a role="tab" class="tab" href="#">Players</a><a role="tab" class="tab" href="#">Mods &amp; plugins</a><a role="tab" class="tab" href="#">Backups</a><a role="tab" class="tab" href="#" aria-selected="true">Files</a>
+      </div>
+      <div class="stack">
+        <div class="actions">
+          <button class="btn" type="button">Download world (ZIP)</button><button class="btn" type="button">Upload world (ZIP)</button>
+          <span class="muted" style="font-size:12px">Singleplayer worlds work directly. A backup is taken automatically before replacing.</span>
+        </div>
+        <div class="panel files">
+          <div class="tree" id="file-tree"></div>
+          <div class="editor" id="file-editor"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="mock-bar" role="group" aria-label="Mock controls">
+  <span class="label">Mock</span>
+  <button class="btn sm" type="button" data-state="live">Live sequence</button>
+  <button class="btn sm" type="button" data-state="loaded">Loaded</button>
+  <button class="btn sm" type="button" data-state="loading">Loading</button>
+  <button class="btn sm" type="button" data-state="partial">Partly unavailable</button>
+  <button class="btn sm" type="button" data-state="unavailable">All unavailable</button>
+  <button class="btn sm ghost" type="button" id="theme">Theme</button>
+</div>
+
+<script>
+/* ---------- Data: numbers are bytes, objects are folders ---------- */
+const KB = 1024, MB = KB * KB;
+const regions = (n, base) => Object.fromEntries(Array.from({ length: n }, (_, i) =>
+  [`r.${i % 8 - 4}.${Math.floor(i / 8) - 3}.mca`, base + (i * 2654435 % (4 * MB))]));
+const PROPS = '#Minecraft server properties\ndifficulty=normal\nenable-rcon=true\ngamemode=creative\nlevel-name=world\nmax-players=20\nmotd=Creative Build\nonline-mode=true\nserver-port=25565\nview-distance=10\n';
+const DATA = {
+  '.cache': {},
+  cache: { 'mojang_1.21.4.jar': 57555044 },
+  config: { 'paper-global.yml': 6208, 'paper-world-defaults.yml': 11437 },
+  'datapack-exports-from-old-creative-world': { 'pack.mcmeta': 118, 'README.txt': 604 },
+  libraries: { com: { 'guava-33.3.1.jar': 3083622, 'gson-2.11.0.jar': 298435 }, io: { 'netty-all-4.1.115.jar': 4718592 }, org: { 'asm-9.7.1.jar': 126113, 'joml-1.10.8.jar': 733312 } },
+  logs: { '2026-12-30-1.log.gz': 48213, '2026-12-31-1.log.gz': 91544, 'latest.log': 218730 },
+  plugins: { LuckPerms: { 'config.yml': 29846, 'luckperms-h2-v2.mv.db': 188416 }, WorldEdit: { 'config.yml': 5390, schematics: { 'castle.schem': 2411724, 'harbour.schem': 884736 } }, 'LuckPerms-Bukkit-5.4.150.jar': 1464320, 'worldedit-bukkit-7.3.9.jar': 6815744 },
+  versions: { '1.21.4': { 'paper-1.21.4.jar': 52428800 } },
+  world: { data: { 'raids.dat': 86, 'scoreboard.dat': 1340 }, datapacks: {}, entities: regions(40, 180 * KB), playerdata: { '0b6c2d1e-player.dat': 9216, '7fa41c90-player.dat': 12544 }, poi: regions(24, 60 * KB), region: regions(192, 5 * MB), 'level.dat': 2714, 'level.dat_old': 2709, 'session.lock': 3 },
+  world_nether: { 'DIM-1': { region: regions(28, 2 * MB) }, 'level.dat': 2698 },
+  world_the_end: { DIM1: { region: regions(6, 1 * MB) }, 'level.dat': 2691 },
+  '.rcon-cli.env': 34, 'banned-ips.json': 2, 'banned-players.json': 2, 'bukkit.yml': 697, 'commands.yml': 104, 'eula.txt': 68, 'help.yml': 0, 'ops.json': 151,
+  'paper-1.21.4.jar': 52428800, 'server.properties': PROPS.length, 'spigot.yml': 3412, 'usercache.json': 412, 'whitelist.json': 186,
+};
+const UNREADABLE = 'plugins/LuckPerms'; // the "partial" state: this folder cannot be read
+
+/* ---------- Logic ---------- */
+const isDir = n => typeof n === 'object';
+// Same rules as the "size" template function in internal/web/funcs.go.
+const size = n => n >= 2 ** 30 ? (n / 2 ** 30).toFixed(1) + ' GB' : n >= MB ? (n / MB).toFixed(1) + ' MB' : n >= KB ? (n / KB).toFixed(1) + ' KB' : n + ' B';
+const total = n => isDir(n) ? Object.values(n).reduce((a, c) => a + total(c), 0) : n;
+const at = path => path.split('/').filter(Boolean).reduce((n, p) => n && n[p], DATA);
+const join = (dir, name) => dir ? dir + '/' + name : name;
+const entries = dir => Object.entries(dir).sort(([a, x], [b, y]) => isDir(y) - isDir(x) || (a.toLowerCase() < b.toLowerCase() ? -1 : 1));
+// An unreadable folder makes its own size and that of every parent unknown: a partial sum would look exact.
+const known = (path, state) => state !== 'unavailable' && !(state === 'partial' && (UNREADABLE + '/').startsWith(path + '/'));
+
+const $ = s => document.querySelector(s);
+const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const DIR = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1.5 4h5l1.5 1.5h6.5v8h-13z"/></svg>';
+const FILE = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3.5 1.5h6l3 3v10h-9z"/></svg>';
+const WAIT = '<span class="sz wait" title="Calculating size …"><span aria-hidden="true">…</span><span class="sr">Calculating size</span></span>';
+const NONE = '<span class="sz" title="Size unavailable"><span aria-hidden="true">—</span><span class="sr">Size unavailable</span></span>';
+const folderSize = path => known(path, view.state) ? `<span class="sz">${size(total(at(path)))}</span>` : NONE;
+
+const view = { state: 'live', path: '', theme: '' };
+let timer;
+
+function renderTree() {
+  clearTimeout(timer);
+  const pending = view.state === 'loading' || view.state === 'live';
+  const parts = view.path.split('/').filter(Boolean);
+  const crumbs = ['data', ...parts].map((c, i) => `<button type="button" data-dir="${esc(parts.slice(0, i).join('/'))}">${esc(c)}</button>`).join('<span class="muted">/</span>');
+  const blocked = view.state === 'partial' && view.path === UNREADABLE;
+  const rows = blocked ? [] : entries(at(view.path)).map(([name, n]) => {
+    const p = join(view.path, name);
+    return isDir(n)
+      ? `<button class="dir" type="button" data-dir="${esc(p)}">${DIR}<span class="nm">${esc(name)}/</span>${pending ? WAIT : folderSize(p)}</button>`
+      : `<button type="button" data-file="${esc(p)}">${FILE}<span class="nm">${esc(name)}</span><span class="sz">${size(n)}</span></button>`;
+  });
+  $('#file-tree').innerHTML = `<nav class="crumbs">${crumbs}</nav>`
+    + (blocked ? '<p class="err" style="padding:8px">Folder not readable: permission denied</p>' : rows.join('') || '<p class="empty" style="padding:8px">Empty folder.</p>')
+    + '<div class="tree-upload"><button class="btn sm ghost" type="button">Upload a file here</button></div>'
+    + (view.path ? '<button class="btn sm ghost danger tree-delete" type="button">Delete this folder</button>' : '');
+  // Only the size cells are replaced, so focus and scroll position survive.
+  if (view.state === 'live') timer = setTimeout(() => {
+    document.querySelectorAll('#file-tree .dir').forEach(b => { b.querySelector('.sz').outerHTML = folderSize(b.dataset.dir); });
+  }, 1400);
+}
+
+function renderEditor(path) {
+  const ed = $('#file-editor');
+  if (!path) {
+    ed.innerHTML = '<div class="editor-head"><span class="muted">No file open</span></div><div class="v2-panel"><p class="muted">Pick a file on the left. Text files up to 1 MB can be edited here, everything else can be downloaded.</p></div>';
+    return;
+  }
+  const head = `<div class="editor-head"><span class="mono" style="overflow-wrap:anywhere">/data/${esc(path)}</span><div class="actions"><button class="btn sm ghost" type="button">Download</button><button class="btn sm ghost danger" type="button">Delete</button></div></div>`;
+  ed.innerHTML = head + (path === 'server.properties'
+    ? `<textarea spellcheck="false" aria-label="Contents of ${esc(path)}">${esc(PROPS)}</textarea>`
+    : `<div class="v2-panel"><b>${esc(path.split('/').pop())}</b><p class="muted">${size(at(path))} · contents are not part of this mock.</p></div>`);
+}
+
+function save() {
+  const q = new URLSearchParams(Object.entries(view).filter(([, v]) => v));
+  history.replaceState(null, '', '#' + q);
+}
+
+function load() {
+  const q = new URLSearchParams(location.hash.slice(1));
+  view.state = ['live', 'loaded', 'loading', 'partial', 'unavailable'].includes(q.get('state')) ? q.get('state') : 'live';
+  view.path = isDir(at(q.get('path') || '')) ? q.get('path') || '' : '';
+  view.theme = ['light', 'dark'].includes(q.get('theme')) ? q.get('theme') : '';
+  render();
+}
+
+function render() {
+  if (view.theme) document.documentElement.dataset.theme = view.theme;
+  document.querySelectorAll('[data-state]').forEach(b => b.setAttribute('aria-pressed', b.dataset.state === view.state));
+  renderTree();
+}
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('a, button');
+  if (!b) return;
+  if (b.tagName === 'A') e.preventDefault();
+  if (b.dataset.state) view.state = b.dataset.state;
+  else if (b.dataset.dir !== undefined) view.path = b.dataset.dir;
+  else if (b.id === 'theme') view.theme = (view.theme || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')) === 'dark' ? 'light' : 'dark';
+  else if (b.dataset.file) return renderEditor(b.dataset.file);
+  else return;
+  save();
+  render();
+});
+addEventListener('hashchange', load);
+$('#used').textContent = (total(DATA) / 2 ** 30).toFixed(1) + ' GB used';
+renderEditor();
+load();
+</script>
+</body>
+</html>

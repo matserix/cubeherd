@@ -1117,7 +1117,7 @@ func (m *Manager) moveHelper(ctx context.Context, s *server.Server, task, image,
 	return m.runHelper(name, func() error {
 		cctx, cancel := context.WithCancel(ctx)
 		defer cancel()
-		args := []string{"run", "--rm", "--name", name, "--network", "none", "--log-driver", "none", "--no-healthcheck",
+		args := []string{"run", "--rm", "--label", helperLabel, "--name", name, "--network", "none", "--log-driver", "none", "--no-healthcheck",
 			"-e", "LC_ALL=C", "--mount", mount, "--entrypoint", command[0]}
 		if in != nil {
 			args = append(args, "-i")

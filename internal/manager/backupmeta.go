@@ -140,7 +140,7 @@ func parseSnapshot(b []byte) (*server.Snapshot, error) {
 
 // readSnapshot reads the snapshot out of a local archive. Archives from before the feature have none.
 func (m *Manager) readSnapshot(ctx context.Context, s *server.Server, dir, name string) (*server.Snapshot, error) {
-	cmd := exec.CommandContext(ctx, "docker", "run", "--rm", "-e", "F="+name, "-v", dir+":/b:ro",
+	cmd := exec.CommandContext(ctx, "docker", "run", "--rm", "--label", helperLabel, "-e", "F="+name, "-v", dir+":/b:ro",
 		"--entrypoint", "sh", s.ImageRef(), "-c", snapshotScript)
 	out, err := cmd.StdoutPipe()
 	if err != nil {

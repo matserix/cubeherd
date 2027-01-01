@@ -1,7 +1,6 @@
 package manager
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"cubeherd/internal/api"
@@ -117,7 +116,7 @@ func (m *Manager) dataShell(ctx context.Context, s *server.Server, script string
 		if readOnly {
 			mount += ":ro"
 		}
-		args = []string{"run", "--rm", "-i", "-v", mount, "--entrypoint", "sh"}
+		args = []string{"run", "--rm", "--label", helperLabel, "-i", "-v", mount, "--entrypoint", "sh"}
 	}
 	for k, v := range env {
 		args = append(args, "-e", k+"="+v)
@@ -161,13 +160,12 @@ func (m *Manager) List(ctx context.Context, s *server.Server, rel string) ([]Ent
 		}
 	} else {
 		var buf bytes.Buffer
-		script := `cd "/data/$P" && find . -mindepth 1 -maxdepth 1 -printf '%y %s %T@ %f\n'`
+		script := `cd "/data/$P" && find . -mindepth 1 -maxdepth 1 -printf '%y %s %T@ %f\0'`
 		if err := m.dataShell(ctx, s, script, map[string]string{"P": rel}, nil, &buf, true); err != nil {
 			return nil, false, err
 		}
-		sc := bufio.NewScanner(&buf)
-		for sc.Scan() {
-			f := strings.SplitN(sc.Text(), " ", 4)
+		for rec := range strings.SplitSeq(buf.String(), "\x00") { // a name can hold a line break
+			f := strings.SplitN(rec, " ", 4)
 			if len(f) != 4 {
 				continue
 			}
@@ -180,7 +178,10 @@ func (m *Manager) List(ctx context.Context, s *server.Server, rel string) ([]Ent
 		if out[i].Dir != out[j].Dir {
 			return out[i].Dir
 		}
-		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+		if a, b := strings.ToLower(out[i].Name), strings.ToLower(out[j].Name); a != b {
+			return a < b
+		}
+		return out[i].Name < out[j].Name // the same entries are cut off every time
 	})
 	truncated := len(out) > maxEntries
 	if truncated {

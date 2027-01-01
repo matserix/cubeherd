@@ -715,7 +715,7 @@ func (m *Manager) removeFolder(ctx context.Context, id string, s *server.Server,
 	o.add("[cubeherd] " + m.t("Dateien gehören dem Container-Benutzer, lösche per Docker"))
 	helper := helperName(s, "remove")
 	if err := m.runHelper(helper, func() error {
-		cmd := exec.CommandContext(ctx, "docker", "run", "--rm", "--name", helper, "-v", m.Store.Dir(id)+":/x", "--entrypoint", "rm", image, "-rf", "/x/data")
+		cmd := exec.CommandContext(ctx, "docker", "run", "--rm", "--label", helperLabel, "--name", helper, "-v", m.Store.Dir(id)+":/x", "--entrypoint", "rm", image, "-rf", "/x/data")
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf(m.t("löschen fehlgeschlagen: %s"), strings.TrimSpace(string(out)))
 		}

@@ -285,7 +285,10 @@ textarea.input { font-family: var(--font-mono); font-size: 13px; line-height: 1.
 .tree button:hover { background: var(--surface-2); }
 .tree button[aria-current="true"] { background: var(--surface-3); }
 .tree .dir { color: var(--muted); }
-.tree .sz { margin-left: auto; color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+.tree .nm { min-width: 0; overflow-wrap: anywhere; }
+.tree .sz { position: relative; flex: none; white-space: nowrap; margin-left: auto; color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+.tree .sz.wait { animation: blink 1.6s infinite; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .tree svg { width: 14px; height: 14px; flex: none; }
 .editor { display: flex; flex-direction: column; min-width: 0; }
 .editor-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
