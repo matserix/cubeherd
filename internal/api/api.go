@@ -258,6 +258,11 @@ type Listing struct {
 	Truncated bool
 }
 
+// FolderSizes are the total sizes of the folders in one directory, by name. A missing name means unknown.
+type FolderSizes struct {
+	Sizes map[string]int64
+}
+
 // Text is a file's content when it is small UTF-8 text.
 type Text struct {
 	Content string

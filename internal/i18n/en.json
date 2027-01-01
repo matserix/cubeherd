@@ -211,6 +211,8 @@
   "Gilt sofort für neue Server.": "Applies to new servers right away.",
   "Grundlage": "Basis",
   "Größe": "Size",
+  "Größe nicht verfügbar": "Size unavailable",
+  "Größe wird berechnet …": "Calculating size …",
   "Größte Auswahl. Dein API-Key ist hinterlegt.": "Largest selection. Your API key is set.",
   "Harte Grenze auf Docker-Ebene. Schützt die anderen Server vor einem, der alles beansprucht.": "Hard limit at the Docker level. Protects the other servers from one that takes everything.",
   "Hauptnavigation": "Main navigation",

@@ -1,6 +1,8 @@
 package web
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -8,6 +10,7 @@ import (
 	"net/http"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -28,6 +31,20 @@ type treeData struct {
 	Can       api.Caps
 	// CloseEditor also empties the editor, because the file open there was deleted.
 	CloseEditor bool
+}
+
+// SizeID is the element id of a folder's size. It depends on the whole path, so an answer that arrives after the user
+// has moved on does not fit the rows of another folder.
+func (d treeData) SizeID(rel string) string { return sizeID(d.ID, rel) }
+
+func sizeID(id, rel string) string {
+	h := sha256.Sum256([]byte(id + "\x00" + rel))
+	return "sz-" + hex.EncodeToString(h[:12])
+}
+
+// HasFolders reports whether the listing shows a folder whose size has to be worked out.
+func (d treeData) HasFolders() bool {
+	return slices.ContainsFunc(d.Entries, func(e manager.Entry) bool { return e.Dir })
 }
 
 func crumbs(rel string) []crumb {
@@ -74,6 +91,30 @@ func (a *App) filesList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.fileTree(w, r, s, rel, false)
+}
+
+type folderSize struct {
+	ID   string
+	Size int64
+}
+
+// filesSizes answers the tree's second request with the folder sizes that are known. app.js marks the remaining ones
+// as unavailable, so an error (or an agent that predates this) is an empty answer and not a failed request.
+func (a *App) filesSizes(w http.ResponseWriter, r *http.Request) {
+	s, ok := a.loadServer(w, r)
+	if !ok {
+		return
+	}
+	rel, ok := a.relParam(w, r)
+	if !ok {
+		return
+	}
+	sizes, _ := a.M.FolderSizes(r.Context(), s, rel)
+	out := make([]folderSize, 0, len(sizes))
+	for name, n := range sizes {
+		out = append(out, folderSize{ID: sizeID(s.ID, joinRel(rel, name)), Size: n})
+	}
+	a.partial(w, "server", "folderSizes", out)
 }
 
 var fileHints = map[string]string{

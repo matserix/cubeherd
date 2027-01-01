@@ -47,7 +47,7 @@ generated on the first start (printed once, only its SHA-256 is stored in `agent
 Listen address: `CUBEHERD_AGENT_LISTEN` (default `:8421`).
 
 **Endpoints.** Identity and host (`/v1/info`, `/v1/host`, `/v1/docker`); server definitions and lifecycle (`/v1/servers[/{id}]`, `start|stop|restart|update|forget`, ports,
-discover/import, `/v1/paths`); console (`rcon`, `players`, `perf`); live data (`container`, `stats`, `logs`, `ops`); files (`files`, `files/stat|text|content`, `data`,
+discover/import, `/v1/paths`); console (`rcon`, `players`, `perf`); live data (`container`, `stats`, `logs`, `ops`); files (`files`, `files/stat|sizes|text|content`, `data`,
 `world.zip`, `world/stage|import`); mods (`addons`); backups (`backups`, `…/{name}/download|verify|upload|restore`, `backups/health|next`, `/v1/backups/remote`,
 `/v1/scheduler/wake`); settings (`PUT /v1/config`).
 
@@ -203,6 +203,9 @@ internal/web          handlers, templates, SSE, static assets
   reads open files non-blocking and accept regular files only (no FIFOs or devices), and `ReadText`/`ReadDataFile` cap the bytes read (1 MB), not just the size `stat` reports.
 - Routes reachable without a session (`POST /login`, `/setup`) get a 64 KB body limit and a 15 s read deadline; the server-wide read timeout stays off because world uploads can take hours.
   `/setup` hands out a session only to the request whose password was actually stored.
+- Folder sizes: the list appears first, a second request (`files/sizes`) adds up what is in each listed folder: the logical size of everything but folders, as in the list. Links count
+  as themselves and are never followed. Host folders are walked by file descriptor, Docker volumes by `find` in a read-only helper container. A node runs two scans at a time and gives each 45 s including
+  the wait; leaving the folder cancels it. A folder that could not be read completely, or an agent that does not know the request, shows "—" instead of a sum that is too small.
 - Editor for UTF-8 text files up to 1 MB; larger or binary files can only be downloaded. Windows line endings are normalized on save.
 - World download: `tar` of the world folders (`level-name`, `_nether`, `_the_end`) from the container, converted on the fly to a ZIP in the dashboard
   (region files are stored uncompressed, since they are already compressed). If the server is running, `save-all flush` is run first.

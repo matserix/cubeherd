@@ -1,0 +1,159 @@
+package manager
+
+import (
+	"context"
+	"errors"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"cubeherd/internal/server"
+)
+
+func TestHostFolderSizes(t *testing.T) {
+	m, s, dir := hostServer(t)
+	outside := t.TempDir()
+	write(t, filepath.Join(outside, "big"), strings.Repeat("x", 5000))
+	write(t, filepath.Join(dir, "world/level.dat"), "123")
+	write(t, filepath.Join(dir, "world/region/deep/r.mca"), "12345")
+	write(t, filepath.Join(dir, "top.txt"), "not in a folder")
+	write(t, filepath.Join(dir, ".hidden/x"), "1")
+	for i := range scanBatch + 10 { // more than one batch
+		write(t, filepath.Join(dir, "many", strconv.Itoa(i)), "1")
+	}
+	check(t, os.Mkdir(filepath.Join(dir, "empty"), 0o755))
+	check(t, os.Mkdir(filepath.Join(dir, "odd"), 0o755))
+	check(t, syscall.Mkfifo(filepath.Join(dir, "odd/fifo"), 0o644)) // must not block
+	// Links count as themselves: neither what is outside nor a loop is followed.
+	check(t, os.Mkdir(filepath.Join(dir, "links"), 0o755))
+	check(t, os.Symlink(outside, filepath.Join(dir, "links/out")))
+	check(t, os.Symlink("..", filepath.Join(dir, "links/up")))
+	check(t, os.Symlink(outside, filepath.Join(dir, "direct")))
+
+	got, err := m.FolderSizes(context.Background(), s, "")
+	want := map[string]int64{"world": 8, ".hidden": 1, "many": scanBatch + 10, "empty": 0, "odd": 0, "links": int64(len(outside) + len(".."))}
+	if err != nil || !maps.Equal(got, want) {
+		t.Errorf("sizes = %v, %v, want %v", got, err, want)
+	}
+	if got, err = m.FolderSizes(context.Background(), s, "world"); err != nil || !maps.Equal(got, map[string]int64{"region": 5}) {
+		t.Errorf("sizes in world = %v, %v", got, err)
+	}
+	if got, err = m.FolderSizes(context.Background(), s, "direct"); !errors.Is(err, ErrOutside) {
+		t.Errorf("sizes behind a link = %v, %v", got, err)
+	}
+}
+
+func TestFolderSizesLeaveOutWhatTheyCannotRead(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root reads everything")
+	}
+	m, s, dir := hostServer(t)
+	write(t, filepath.Join(dir, "good/a"), "123")
+	write(t, filepath.Join(dir, "bad/seen"), "123")
+	write(t, filepath.Join(dir, "bad/closed/a"), "123")
+	deep := filepath.Join(dir, "deep", strings.Repeat("d/", maxScanDepth))
+	check(t, os.MkdirAll(deep, 0o755))
+	closed := filepath.Join(dir, "bad/closed")
+	check(t, os.Chmod(closed, 0))
+	t.Cleanup(func() { os.Chmod(closed, 0o755) })
+	got, err := m.FolderSizes(context.Background(), s, "")
+	if err != nil || !maps.Equal(got, map[string]int64{"good": 3}) {
+		t.Errorf("sizes = %v, %v, want only the complete one", got, err)
+	}
+}
+
+func TestFolderSizesAreBounded(t *testing.T) {
+	m, s, dir := hostServer(t)
+	write(t, filepath.Join(dir, "a/x"), "1")
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	if got, err := m.FolderSizes(gone, s, ""); !errors.Is(err, context.Canceled) {
+		t.Errorf("cancelled scan = %v, %v", got, err)
+	}
+	for range maxScans {
+		scanSlots <- struct{}{}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	got, err := m.FolderSizes(ctx, s, "")
+	for range maxScans {
+		<-scanSlots
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("a scan ran without a slot: %v, %v", got, err)
+	}
+	if got, err = m.FolderSizes(context.Background(), s, ""); err != nil || got["a"] != 1 {
+		t.Errorf("afterwards = %v, %v", got, err)
+	}
+}
+
+func TestFolderSumReadsSplitRecords(t *testing.T) {
+	out := "Da b\x0010\x0020\x00E0\x00D\nE0\x005\x00E1\x00Dempty\x00E0\x00Dcut\x007\x00"
+	for _, n := range []int{1, 3, len(out)} {
+		f := folderSum{sizes: map[string]int64{}}
+		for b := range slices.Chunk([]byte(out), n) {
+			if _, err := f.Write(b); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if want := map[string]int64{"a b": 30, "empty": 0}; !maps.Equal(f.sizes, want) {
+			t.Errorf("chunks of %d: %v, want %v", n, f.sizes, want)
+		}
+	}
+	if _, err := (&folderSum{sizes: map[string]int64{}}).Write([]byte("sh: oops\x00")); err == nil {
+		t.Error("garbage was accepted")
+	}
+}
+
+func TestVolumeFolderSizes(t *testing.T) {
+	m, s := dockerFixture(t)
+	ctx := context.Background()
+	s.DataVol = s.ID + "-vol"
+	run(t, "", "volume", "create", s.DataVol)
+	t.Cleanup(func() { run(t, "", "volume", "rm", s.DataVol) })
+	check(t, m.Store.Save(s, m.globals()))
+	run(t, `set -e
+cd /data
+mkdir -p 'with space/deep er' empty -- -dir '*' .hidden ..dots 'ünï'
+printf 123 >'with space/deep er/a b'; printf 12 >'with space/new
+line'
+printf 1234 >-dir/-x; printf 1 >'*/x'; printf 1 >.hidden/x; printf 1 >..dots/x; printf 1 >ünï/x
+head -c 2000000 /dev/zero >empty.bin
+mkdir links; ln -s /usr links/out; ln -s .. links/up; ln -s /usr direct
+mkdir 'new
+folder'; printf 12 >'new
+folder/x'`, "run", "--rm", "-i", "--name", s.ID+"-sh", "--network", "none", "-v", s.DataVol+":/data", "--entrypoint", "sh", s.ImageRef(), "-s")
+
+	got, err := m.FolderSizes(ctx, s, "")
+	want := map[string]int64{"with space": 5, "empty": 0, "-dir": 4, "*": 1, ".hidden": 1, "..dots": 1, "ünï": 1, "links": 6, "new\nfolder": 2}
+	if err != nil || !maps.Equal(got, want) {
+		t.Errorf("sizes = %v, %v, want %v", got, err, want)
+	}
+	if got, err = m.FolderSizes(ctx, s, "with space"); err != nil || !maps.Equal(got, map[string]int64{"deep er": 3}) {
+		t.Errorf("sizes in a folder = %v, %v", got, err)
+	}
+	for _, rel := range []string{"direct", "links/up", "missing"} {
+		if got, err := m.FolderSizes(ctx, s, rel); err == nil {
+			t.Errorf("sizes in %s = %v, want an error", rel, got)
+		}
+	}
+	// Many seconds of work, so the scan is given up in the middle.
+	run(t, "", "run", "--rm", "--name", s.ID+"-sh", "--network", "none", "-v", s.DataVol+":/data", "--entrypoint", "sh", s.ImageRef(), "-c", "cd /data && seq 20000 | xargs mkdir")
+	cctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	if _, err := m.FolderSizes(cctx, s, ""); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("a scan that is given up = %v", err)
+	}
+	if out := run(t, "", "ps", "-aq", "--filter", "name="+s.ID); out != "" {
+		t.Errorf("containers are left: %s", out)
+	}
+	if _, err := m.FolderSizes(ctx, &server.Server{ID: s.ID, DataVol: s.ID + "-none"}, ""); err == nil {
+		t.Error("scanned a volume that does not exist")
+	}
+}

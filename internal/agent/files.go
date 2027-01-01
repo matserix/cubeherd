@@ -23,6 +23,7 @@ func (a *Agent) fileRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/paths", a.paths)
 	mux.HandleFunc("GET /v1/servers/{id}/files", a.list)
 	mux.HandleFunc("GET /v1/servers/{id}/files/stat", a.stat)
+	mux.HandleFunc("GET /v1/servers/{id}/files/sizes", a.folderSizes)
 	mux.HandleFunc("GET /v1/servers/{id}/files/text", a.text)
 	mux.HandleFunc("GET /v1/servers/{id}/files/content", a.content)
 	mux.HandleFunc("PUT /v1/servers/{id}/files/content", a.writeContent)
@@ -107,6 +108,23 @@ func (a *Agent) list(w http.ResponseWriter, r *http.Request) {
 		entries = []api.Entry{}
 	}
 	writeJSON(w, http.StatusOK, api.Listing{Entries: entries, Truncated: truncated})
+}
+
+func (a *Agent) folderSizes(w http.ResponseWriter, r *http.Request) {
+	s, ok := a.load(w, r)
+	if !ok {
+		return
+	}
+	p, ok := rel(w, r)
+	if !ok {
+		return
+	}
+	sizes, err := a.B.FolderSizes(r.Context(), s, p)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, api.FolderSizes{Sizes: sizes})
 }
 
 func (a *Agent) stat(w http.ResponseWriter, r *http.Request) {

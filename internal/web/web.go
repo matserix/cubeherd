@@ -181,6 +181,7 @@ func (a *App) Handler() http.Handler {
 	rt.handle("GET /servers/{id}/update", onServer(access.ServerUpdate), a.h((*App).updateModal))
 	rt.handle("POST /servers/{id}/update", onServer(access.ServerUpdate).log("server.update", form("version")), a.h((*App).updatePost))
 	rt.handle("GET /servers/{id}/files/list", onServer(access.FilesRead), a.h((*App).filesList))
+	rt.handle("GET /servers/{id}/files/sizes", onServer(access.FilesRead), a.h((*App).filesSizes))
 	rt.handle("GET /servers/{id}/files/view", onServer(access.FilesRead), a.h((*App).filesView))
 	rt.handle("GET /servers/{id}/files/download", onServer(access.FilesRead).log("files.download", form("path")), a.h((*App).filesDownload))
 	rt.handle("POST /servers/{id}/files/save", onServer(access.FilesWrite).log("files.save", form("path")), a.h((*App).filesSave))

@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"io"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
@@ -262,5 +263,29 @@ func TestPushConfig(t *testing.T) {
 	}
 	if m.Loc().String() != "Europe/Berlin" {
 		t.Fatalf("Loc = %v", m.Loc())
+	}
+}
+
+func TestFolderSizesOverTheWire(t *testing.T) {
+	c, m, s := realNode(t)
+	ctx := context.Background()
+	for p, content := range map[string]string{"world/region/r.mca": "12345", "world/level.dat": "123", "server.properties": "x"} {
+		if err := c.WriteFile(ctx, s, p, strings.NewReader(content)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(m.ServerDir(s.ID), "data", "empty"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	c.Timeout = time.Nanosecond // a scan may take longer than other requests
+	sizes, err := c.FolderSizes(ctx, s, "")
+	if err != nil || !maps.Equal(sizes, map[string]int64{"world": 8, "empty": 0}) {
+		t.Fatalf("FolderSizes = %v %v", sizes, err)
+	}
+	if sizes, err = c.FolderSizes(ctx, s, "world"); err != nil || !maps.Equal(sizes, map[string]int64{"region": 5}) {
+		t.Fatalf("FolderSizes of world = %v %v", sizes, err)
+	}
+	if _, err := c.FolderSizes(ctx, s, "nope"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing folder = %v", err)
 	}
 }

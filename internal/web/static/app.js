@@ -199,6 +199,26 @@
   });
   window.addEventListener('load', stickLog);
 
+  /* ---------------- Folder sizes in the file tree ---------------- */
+  // The sizes arrive after the list. Once the folder is left, nobody needs the scan behind them any more.
+  document.body.addEventListener('htmx:beforeCleanupElement', e => {
+    if (!e.target.dataset || e.target.dataset.folderSizes === undefined) return;
+    e.target.dataset.left = '1';
+    htmx.trigger(e.target, 'htmx:abort');
+  });
+  // What the answer did not fill in is not known. The mark is data-wait and not the class: until it settles, htmx gives
+  // a new element the class of the one it replaces.
+  document.body.addEventListener('htmx:afterRequest', e => {
+    const el = e.target, text = el.dataset && el.dataset.folderSizes;
+    if (text === undefined || el.dataset.left) return;
+    $$('#file-tree [data-wait]').forEach(sz => {
+      sz.classList.remove('wait');
+      sz.removeAttribute('data-wait');
+      sz.title = text;
+      sz.innerHTML = `<span aria-hidden="true">—</span><span class="sr">${esc(text)}</span>`;
+    });
+  });
+
   /* ---------------- Sidebar follows status changes ---------------- */
   document.body.addEventListener('htmx:afterSwap', e => { if (e.target && e.target.id === 'srv-head') { htmx.trigger(document.body, 'rack-refresh'); findMoves(); } });
   document.body.addEventListener('htmx:afterRequest', e => {

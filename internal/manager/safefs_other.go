@@ -69,6 +69,15 @@ func openLeafAt(dir *os.File, name string, flags int, mode uint32) (*os.File, er
 	return os.OpenFile(filepath.Join(dir.Name(), name), flags, os.FileMode(mode))
 }
 
+func openSubdir(dir *os.File, name string) (*os.File, error) {
+	if _, _, isDir, err := statLeaf(dir, name); err != nil {
+		return nil, err
+	} else if !isDir {
+		return nil, ErrOutside
+	}
+	return openLeafAt(dir, name, os.O_RDONLY, 0)
+}
+
 func renameAt(dir *os.File, oldName, newName string) error {
 	base := dir.Name()
 	return os.Rename(filepath.Join(base, oldName), filepath.Join(base, newName))

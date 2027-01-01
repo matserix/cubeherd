@@ -97,6 +97,11 @@ func openLeafAt(dir *os.File, name string, flags int, mode uint32) (*os.File, er
 	return os.NewFile(uintptr(fd), name), nil
 }
 
+// openSubdir opens the folder name inside dir for listing, without following a symlink there.
+func openSubdir(dir *os.File, name string) (*os.File, error) {
+	return openLeafAt(dir, name, unix.O_DIRECTORY|unix.O_RDONLY, 0)
+}
+
 // renameAt renames oldName to newName inside dir (a single directory, as every caller here uses it: a
 // temporary file replacing the file it is named after).
 func renameAt(dir *os.File, oldName, newName string) error {
