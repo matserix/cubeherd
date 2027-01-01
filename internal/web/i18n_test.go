@@ -13,6 +13,7 @@ import (
 
 	"cubeherd/internal/i18n"
 	"cubeherd/internal/manager"
+	"cubeherd/internal/migrate"
 	"cubeherd/internal/server"
 	"cubeherd/internal/sources"
 )
@@ -99,6 +100,12 @@ func usedKeys(t *testing.T) map[string]bool {
 		add(v[1])
 	}
 	for _, v := range groupText {
+		add(v)
+	}
+	for _, v := range moveSteps {
+		add(v)
+	}
+	for _, v := range migrate.Texts() {
 		add(v)
 	}
 	for _, bt := range brandTokens {

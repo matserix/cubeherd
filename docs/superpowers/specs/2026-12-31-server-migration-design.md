@@ -29,9 +29,11 @@ between two dashboards, resuming a half-finished copy.
 - **Lock.** `server.Server.Move` (id, phase `moving` or `moved`, target node, whether it was running) in the stored
   definition. It is separate from `Suspended`, which travels along unchanged. The manager enforces it: no start, change,
   update, write, backup, restore, upload, backup deletion, schedule or plain uninstall while it is set. Reading stays possible.
-- **Copy.** Stop with five minutes' grace, confirm the container is down, then stream an uncompressed, sorted GNU tar of
+- **Copy.** Set the container's restart policy to `no` (an unlock restores it), save the world, stop over RCON and then with
+  `docker stop`, confirm the container is down, then stream an uncompressed, sorted GNU tar of
   `/data` from a helper container into one on the target (memory limit of an agent: 96 MB, so everything is streamed).
-  Any non-zero tar exit is a failure. Excluded: `.paused` and `.cubeherd-restore-*`. Local backups, `backup-meta.json` and
+  Any non-zero tar exit is a failure. Excluded: only `.paused`. Folders `.cubeherd-restore-*` left by a failed
+  restore are copied, because they can hold the only copy of mods. Local backups, `backup-meta.json` and
   `backup-health.json` follow with their modification times. `cubeherd.json` and `compose.yml` are never taken from a stream.
 - **Verification.** The dashboard hashes the stream it relays (SHA-256). The target then reads its files back from disk
   with the same tar options; both hashes must match. That covers names, types, modes, owners, link targets, times and contents.

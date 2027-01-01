@@ -37,7 +37,7 @@ func (a *App) serverEvents(w http.ResponseWriter, r *http.Request) {
 	fl.Flush()
 
 	ctx := r.Context()
-	console := r.FormValue("tab") == "console" && a.caps(r.Context(), s.ID).Console
+	console := r.FormValue("tab") == "console" && a.caps(r.Context(), s).Console
 	events := make(chan sseEvent, 64)
 	emit := func(name, data string) {
 		select {
@@ -64,24 +64,25 @@ func (a *App) serverEvents(w http.ResponseWriter, r *http.Request) {
 	defer playersTick.Stop()
 	defer keepAlive.Stop()
 
-	lastHead, lastPlayers := "", ""
+	lastHead, lastPlayers, lastMove := "", "", ""
 	var lastStatus server.Status
 	var lastRender time.Time
 	pushStatus := func(force bool) {
 		cur, _ := a.server(s.ID)
 		if cur == nil {
-			emit("status", `<div class="callout crit"><div><b>Server wurde entfernt</b><span class="muted"><a href="/">Zur Übersicht</a></span></div></div>`)
+			emit("status", `<div class="callout crit"><div><b>`+a.t("Server wurde entfernt")+`</b><span class="muted"><a href="/">`+a.t("Zur Übersicht")+`</a></span></div></div>`)
 			return
 		}
 		s = cur
 		v := a.view(ctx, s, false)
-		if !force && v.Status == lastStatus && time.Since(lastRender) < 30*time.Second {
+		move := a.moveKey(s)
+		if !force && v.Status == lastStatus && move == lastMove && time.Since(lastRender) < 30*time.Second {
 			return // unchanged; the uptime text is refreshed every 30 s
 		}
-		lastRender = time.Now()
+		lastRender, lastMove = time.Now(), move
 		statusChanged := v.Status != lastStatus
 		lastStatus = v.Status
-		html, err := a.renderString("server", "srvHead", serverPage{V: v, Disk: a.M.DiskUsage(s)})
+		html, err := a.renderString("server", "srvHead", a.headPage(ctx, v))
 		if err == nil && html != lastHead {
 			lastHead = html
 			emit("status", html)

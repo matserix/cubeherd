@@ -22,6 +22,7 @@ import (
 	"cubeherd/internal/host"
 	"cubeherd/internal/i18n"
 	"cubeherd/internal/manager"
+	"cubeherd/internal/migrate"
 	"cubeherd/internal/node"
 	"cubeherd/internal/nodes"
 	"cubeherd/internal/server"
@@ -142,6 +143,14 @@ func main() {
 	if envBool("CUBEHERD_AUDIT_STDOUT", false) {
 		app.SetAuditSink(func(b []byte) { _, _ = os.Stdout.Write(append(b, '\n')) })
 	}
+	// Servers may be locked by a move, so its record must not be ignored when it cannot be read.
+	moves, err := migrate.New(app.MoveOptions(filepath.Join(dataDir, "migrations.json")))
+	if err != nil {
+		log.Fatalf("loading the moves of servers: %v. Repair the file or restore it from a backup: "+
+			"without it, servers that are being moved stay locked", err)
+	}
+	app.Moves = moves
+	moves.Resume()
 	go app.RunMaintenance(context.Background())
 	srv := &http.Server{
 		Addr:              listen,
@@ -168,7 +177,11 @@ func main() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	// Both can take their time; running moves continue with the next start.
+	closed := make(chan struct{})
+	go func() { defer close(closed); moves.Close() }()
 	_ = srv.Shutdown(ctx)
+	<-closed
 }
 
 // runAgent serves the node API of this host to a dashboard: Docker access, server folders, backups

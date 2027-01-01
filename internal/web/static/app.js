@@ -18,12 +18,35 @@
   document.body.addEventListener('htmx:responseError', () => toast(msg('Reqfail'), 'crit'));
   document.body.addEventListener('htmx:sendError', () => toast(msg('Noconn'), 'crit'));
 
+  // Moves this browser has already asked about (per tab) or whose banner was dismissed (for good).
+  const MOVE_ASKED = 'cubeherd-moves-asked', MOVE_HIDDEN = 'cubeherd-moves-hidden';
+  function remembered(store, key) { try { return JSON.parse(window[store].getItem(key)) || []; } catch { return []; } }
+  function remember(store, key, id) {
+    const ids = remembered(store, key).filter(x => x !== id);
+    try { window[store].setItem(key, JSON.stringify([...ids, id].slice(-100))); } catch { /* storage is off */ }
+  }
+
   /* ---------------- Modal ---------------- */
   const modal = () => $('#modal');
-  function closeModal() { const m = modal(); if (m) { m.hidden = true; $('#modal-card').innerHTML = ''; } }
+  let modalPrev = null; // what had the focus before the modal opened
+  function closeModal() {
+    const m = modal(); if (!m || m.hidden) return;
+    const q = $('#modal-card [data-move-question]');
+    if (q) remember('sessionStorage', MOVE_ASKED, q.dataset.moveQuestion); // answered or put off: the banner stays
+    m.hidden = true;
+    // htmx reports the result to the button, so a decision about a move that is still running keeps its dialog, hidden.
+    if (!moveSending()) $('#modal-card').innerHTML = '';
+    // A refresh may have replaced the element meanwhile.
+    const prev = modalPrev && (modalPrev.isConnected ? modalPrev : modalPrev.id && document.getElementById(modalPrev.id));
+    if (prev) prev.focus();
+    modalPrev = null;
+  }
+  const moveSending = () => $('#modal-card [data-move-dialog]') && $('#modal-card .htmx-request');
+  document.body.addEventListener('htmx:afterRequest', () => { if (modal() && modal().hidden && !moveSending()) $('#modal-card').innerHTML = ''; });
   const swapTarget = e => (e.detail && e.detail.target) || e.target;
   document.body.addEventListener('htmx:afterSwap', e => {
     if (swapTarget(e).id === 'modal-card') {
+      if (modal().hidden) modalPrev = document.activeElement;
       modal().hidden = false;
       const f = $('#modal-card [autofocus], #modal-card input:not([type=radio]):not([type=checkbox]), #modal-card .cs-btn');
       if (f) f.focus();
@@ -42,6 +65,17 @@
     if (um && !um.contains(e.target)) um.removeAttribute('open');
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') { $('.usermenu[open]')?.removeAttribute('open'); if (modal() && !modal().hidden) closeModal(); } });
+  // Tab stays inside the open modal. The confirm dialog on top of it handles its own keys.
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Tab' || e.defaultPrevented || confirmOpen || !modal() || modal().hidden) return;
+    const els = $$('#modal-card :is(a[href], button, input, select, textarea, summary, [tabindex])')
+      .filter(x => !x.disabled && x.tabIndex >= 0 && x.getClientRects().length);
+    if (!els.length) return;
+    const first = els[0], last = els[els.length - 1], cur = document.activeElement, inside = $('#modal-card').contains(cur);
+    if (e.shiftKey ? (cur === first || !inside || !els.includes(cur)) : (cur === last || !inside)) {
+      e.preventDefault(); (e.shiftKey ? last : first).focus();
+    }
+  });
 
   /* ---------------- Confirm dialog ----------------
      Replaces window.confirm. Every element with hx-confirm gets it automatically; options come from
@@ -166,11 +200,76 @@
   window.addEventListener('load', stickLog);
 
   /* ---------------- Sidebar follows status changes ---------------- */
-  document.body.addEventListener('htmx:afterSwap', e => { if (e.target && e.target.id === 'srv-head') htmx.trigger(document.body, 'rack-refresh'); });
+  document.body.addEventListener('htmx:afterSwap', e => { if (e.target && e.target.id === 'srv-head') { htmx.trigger(document.body, 'rack-refresh'); findMoves(); } });
   document.body.addEventListener('htmx:afterRequest', e => {
     const p = e.detail && e.detail.pathInfo && e.detail.pathInfo.requestPath;
     if (p === '/partials/overview' && e.detail.successful) htmx.trigger(document.body, 'rack-refresh');
+    if (p && p.startsWith('/partials/overview') && e.detail.successful) findMoves();
   });
+  // #moves asks on its own only while it shows an open move. One that somebody else has started is found here.
+  function findMoves() { const m = $('#moves'); if (m && !m.getAttribute('hx-trigger').includes('every')) htmx.trigger(document.body, 'moves-refresh'); }
+
+  /* ---------------- Moving servers between nodes ----------------
+     #moves in the layout refreshes itself. Once a move is done it asks what becomes of the old copy, unless the user
+     is in the middle of something; then it tries again with the next refresh. */
+  let lastKey = -Infinity;
+  document.addEventListener('keydown', () => { lastKey = performance.now(); }, true);
+  const moveFree = () => {
+    if (!modal() || !modal().hidden || moveSending() || confirmOpen || csOpen || up || $('[hx-target="#modal-card"].htmx-request')) return false;
+    const f = document.activeElement;
+    const typing = f && (f.isContentEditable || f.matches('textarea, select, input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit])'));
+    return !typing || (!f.value && performance.now() - lastKey > 5000);
+  };
+  const askMove = () => {
+    const seen = remembered('sessionStorage', MOVE_ASKED);
+    const el = $$('#moves [data-move-ask]').find(x => !seen.includes(x.dataset.moveAsk));
+    if (el && moveFree()) htmx.ajax('GET', '/migrations/' + encodeURIComponent(el.dataset.moveAsk) + '?auto=1', { source: '#modal-card', target: '#modal-card', swap: 'innerHTML' });
+  };
+  const showMoves = () => {
+    const gone = remembered('localStorage', MOVE_HIDDEN);
+    $$('#moves [data-move-news]').forEach(el => { el.hidden = gone.includes(el.dataset.moveNews); });
+    askMove();
+  };
+  let moveKey = null;
+  document.body.addEventListener('htmx:beforeSwap', e => {
+    const p = (e.detail.pathInfo && e.detail.pathInfo.requestPath) || '';
+    // A refresh must not remove a button that is being confirmed or whose request is running.
+    if (p === '/migrations' && (confirmOpen || $('#moves button.htmx-request'))) e.detail.shouldSwap = false;
+    // The user may have started something while the question was loading.
+    if (p.endsWith('?auto=1') && !moveFree()) e.detail.shouldSwap = false;
+  });
+  document.body.addEventListener('htmx:afterSettle', () => {
+    const el = $('#moves');
+    if (!el || moveKey === null || el.dataset.key === moveKey) return;
+    moveKey = el.dataset.key;
+    htmx.trigger(document.body, 'rack-refresh');
+  });
+  document.body.addEventListener('htmx:afterRequest', e => {
+    const p = e.detail && e.detail.pathInfo && e.detail.pathInfo.requestPath;
+    if (p === '/migrations' && e.detail.successful) showMoves();
+  });
+  document.body.addEventListener('moves-changed', () => {
+    if ($('#modal-card [data-move-dialog]')) closeModal();
+    // After this request has ended, see beforeSwap above.
+    setTimeout(() => htmx.trigger(document.body, 'moves-refresh'));
+  });
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-move-hide]');
+    if (b) { remember('localStorage', MOVE_HIDDEN, b.dataset.moveHide); showMoves(); }
+  });
+  // What was checked no longer counts once the port, the address or the target changes; the next check allows the start.
+  let moveUnchecked = false;
+  // The port only counts on input: its change event comes when the field loses the focus, which is the click on the
+  // start button, and no check would follow.
+  const uncheckMove = (e, fields) => {
+    if (!e.target.closest || !e.target.closest(fields) || !$('#move-go')) return;
+    moveUnchecked = true; $('#move-go').disabled = true;
+  };
+  document.addEventListener('input', e => uncheckMove(e, '#move-port'));
+  document.addEventListener('change', e => uncheckMove(e, '#move-bind, #modal-card select[name=to]'));
+  document.body.addEventListener('htmx:beforeRequest', e => { if (e.target.id === 'move-check') moveUnchecked = false; });
+  document.body.addEventListener('htmx:afterSwap', e => { if (e.target.id === 'move-check' && moveUnchecked) $('#move-go').disabled = true; });
+  window.addEventListener('load', () => { const el = $('#moves'); if (el) { moveKey = el.dataset.key; showMoves(); } });
 
   /* ---------------- Update dialog: downgrade warning only for older targets ---------------- */
   document.addEventListener('change', e => {

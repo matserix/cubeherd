@@ -717,3 +717,15 @@ details.members .member-filter { margin: 12px 0 8px; max-width: 320px; }
 .fp-clear:hover { background: var(--surface-3); color: var(--fg); }
 .fp-clear[hidden] { display: none; }
 .filepick:has(.fp-native:disabled) { opacity: .5; cursor: not-allowed; }
+
+/* Moving servers between nodes */
+.move { margin-bottom: 16px; }
+.move-line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin: 4px 0; }
+.move .meter { margin: 6px 0; }
+.move-note { white-space: pre-line; overflow-wrap: anywhere; }
+.move-list { margin: 4px 0 0; padding-left: 18px; }
+.move-list li + li { margin-top: 4px; }
+.move-target, #move-check { display: flex; flex-direction: column; gap: 14px; }
+.moved-to { font-size: 12px; white-space: nowrap; }
+.rack .meta.to { max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.modal-head h2:focus { outline: none; }

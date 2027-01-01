@@ -47,7 +47,7 @@
   <td class="t-name"><a href="{{srv .S}}" style="color:inherit;text-decoration:none"><b>{{.S.Name}}</b></a><span>{{.S.SoftwareLabel}}</span>
     {{with .S.Pack}} <span class="chip src-{{$.S.Kind}}">{{.Name}} {{.VersionLabel}}</span>{{end}}</td>
   <td class="node-col"><span class="chip node">{{.S.NodeName}}</span></td>
-  <td>{{template "pill" .Status}}</td>
+  <td>{{template "pill" .Status}}{{$s := .S}}{{with .S.Move}}{{if .ToName}} <span class="muted moved-to">→ {{if and .To (eq .Phase "moved")}}<a href="/n/{{.To}}/s/{{$s.ID}}">{{.ToName}}</a>{{else}}{{.ToName}}{{end}}</span>{{end}}{{end}}</td>
   <td class="hide-sm num">{{if .Status.Live}}{{len .Online}} / {{.MaxPlayers}}{{else}}<span class="muted">–</span>{{end}}</td>
   <td class="hide-sm">{{if .MemUsed}}{{$p := pct .MemUsed (mulGB .S.MemoryGB)}}<div class="ram-cell"><span class="num">{{gb .MemUsed}} / {{.S.MemoryGB}} GB</span><div class="meter {{level $p}}"><i style="width:{{printf "%.0f" $p}}%"></i></div></div>{{else}}<span class="muted num">{{t "%d GB zugewiesen" .S.MemoryGB}}</span>{{end}}</td>
   <td class="hide-sm mono">{{.S.Port}}</td>
@@ -79,17 +79,19 @@
       {{with since .V.Since}}<span>{{t "läuft seit %s" .}}</span>{{end}}
     </div>
   </div>
-  <div class="actions">
+  {{if not $s.Move}}<div class="actions">
     {{if $s.Suspended}}{{else if not .V.Can.Power}}{{if $st.Busy}}<button class="btn" disabled><span class="spin-on-req" style="display:inline-block"></span>{{t $st.Label}} …</button>{{end}}
     {{else if $st.Busy}}<button class="btn" disabled><span class="spin-on-req" style="display:inline-block"></span>{{t $st.Label}} …</button>
     {{else if $st.Up}}<button class="btn" hx-post="/servers/{{$s.ID}}/action/restart" hx-target="#srv-head">{{t "Neu starten"}}</button><button class="btn" hx-post="/servers/{{$s.ID}}/action/stop" hx-target="#srv-head">{{t "Stoppen"}}</button>
     {{else}}<button class="btn primary" hx-post="/servers/{{$s.ID}}/action/start" hx-target="#srv-head">{{t "Starten"}}</button>{{end}}
     {{if .V.Can.Update}}<button class="btn" hx-get="/servers/{{$s.ID}}/update" hx-target="#modal-card" {{if $st.Busy}}disabled{{end}}>{{t "Update"}}{{if .Update}} <span class="badge">1</span>{{end}}</button>{{end}}
     {{if .V.Can.Suspend}}{{if $s.Suspended}}<button class="btn" hx-post="/servers/{{$s.ID}}/unsuspend" hx-target="#srv-head">{{t "Entsperren"}}</button>{{else}}<button class="btn" hx-post="/servers/{{$s.ID}}/suspend" hx-target="#srv-head" hx-confirm="{{t "Server anhalten und sperren? Er lässt sich erst nach dem Entsperren wieder starten."}}">{{t "Sperren"}}</button>{{end}}{{end}}
+    {{if .Move.Offer}}<button class="btn" hx-get="/servers/{{$s.ID}}/move" hx-target="#modal-card" {{if or $st.Busy .Move.Busy}}disabled{{end}}>{{t "Verschieben"}}</button>{{end}}
     {{if .V.Can.Delete}}<button class="btn danger" hx-get="/servers/{{$s.ID}}/uninstall" hx-target="#modal-card" {{if $st.Busy}}disabled{{end}}>{{t "Deinstallieren"}}</button>{{end}}
-  </div>
+  </div>{{end}}
 </div>
-{{if $s.Suspended}}
+{{if $s.Move}}{{template "moveNotice" .}}
+{{else if $s.Suspended}}
 <div class="callout crit"><div><b>{{t "Dieser Server ist gesperrt"}}</b><span class="muted">{{t "Der Betreiber hat ihn angehalten. Er lässt sich nicht starten, bis er wieder freigegeben wird."}}</span></div></div>
 {{else if eq (print $st) "crashed"}}
 <div class="callout crit"><div><b>{{t "Server ist abgestürzt"}}</b><span class="mono" style="white-space:pre-wrap;font-size:12.5px">{{.V.CrashReason}}</span></div>
@@ -108,7 +110,7 @@
 {{else if .Update}}
 <div class="callout accent"><div><b>{{t "Update verfügbar"}}</b><span class="muted">{{.Update}}</span></div>{{if .V.Can.Update}}<div class="actions" style="flex:none"><button class="btn sm primary" hx-get="/servers/{{$s.ID}}/update" hx-target="#modal-card">{{t "Ansehen"}}</button></div>{{end}}</div>
 {{end}}
-{{if and .V.Restarts (ne (print $st) "crashed")}}
+{{if and .V.Restarts (not $s.Move) (ne (print $st) "crashed")}}
 <div class="callout warn"><div><b>{{t "Der Server ist %d-mal abgestürzt und wurde automatisch neu gestartet" .V.Restarts}}</b>{{with .V.CrashReason}}<span class="mono" style="white-space:pre-wrap;font-size:12.5px">{{.}}</span>{{end}}<span class="muted">{{t "Bei Modpacks ist meist zu wenig Arbeitsspeicher die Ursache. Aktuell: %d GB Container, davon %s GB Java-Heap." $s.MemoryGB (heapGB $s.MemoryGB $s.Modded)}}</span></div>
   {{if .V.Can.Resources}}<div class="actions" style="flex:none"><a class="btn sm" href="/servers/{{$s.ID}}?tab=settings" style="text-decoration:none">{{t "RAM anpassen"}}</a></div>{{end}}</div>
 {{end}}

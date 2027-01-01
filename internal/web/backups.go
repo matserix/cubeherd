@@ -30,7 +30,7 @@ type backupsData struct {
 }
 
 func (a *App) backupsData(ctx context.Context, s *server.Server, st server.Status) backupsData {
-	d := backupsData{ID: s.ID, Plan: s.Plan(), Next: a.M.NextBackupFor(s), Busy: st.Busy(), Running: st.Up(), Remote: a.M.HasRemote(), Can: a.caps(ctx, s.ID)}
+	d := backupsData{ID: s.ID, Plan: s.Plan(), Next: a.M.NextBackupFor(s), Busy: st.Busy(), Running: st.Up(), Remote: a.M.HasRemote(), Can: a.caps(ctx, s)}
 	d.Health = a.M.BackupHealth(s, st.Live())
 	var err error
 	d.List, err = a.M.BackupsAll(ctx, s)
@@ -180,7 +180,7 @@ func (a *App) backupDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := a.M.DeleteBackupEverywhere(r.Context(), s, r.PathValue("name")); err != nil {
-		a.fail(w, "Löschen fehlgeschlagen: %s", err.Error())
+		a.fail(w, "Löschen fehlgeschlagen: %s", a.t(err.Error()))
 		return
 	}
 	a.toast(w, "ok", "Backup gelöscht.")
@@ -217,7 +217,7 @@ type restoreData struct {
 func (a *App) restoreData(ctx context.Context, s *server.Server, b manager.Backup) restoreData {
 	d := restoreData{S: s, B: b, Download: !b.Local, Now: s.Snapshot()}
 	d.Differs = b.Snapshot != nil && !s.VersionOverridden() && !b.Snapshot.SameSoftware(d.Now)
-	d.Rollback = a.caps(ctx, s.ID).Update && s.CanRollback(b.Snapshot)
+	d.Rollback = a.caps(ctx, s).Update && s.CanRollback(b.Snapshot)
 	if d.Rollback && b.Snapshot.Pack != nil {
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
@@ -233,7 +233,7 @@ func (a *App) restorePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rollback := checked(r, "rollback")
-	if rollback && !a.caps(r.Context(), s.ID).Update {
+	if rollback && !a.caps(r.Context(), s).Update {
 		a.fail(w, "Zum Zurücksetzen der Version fehlt dir das Recht, den Server zu aktualisieren.")
 		return
 	}

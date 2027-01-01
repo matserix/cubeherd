@@ -540,6 +540,7 @@ type serverPage struct {
 	Addons     addonsData
 	Perf       perfData
 	BindIPs    []string
+	Move       moveHead
 }
 
 type statsData struct {
@@ -589,8 +590,10 @@ func (a *App) updateHint(ctx context.Context, s *server.Server) string {
 }
 
 func (a *App) serverPageData(ctx context.Context, s *server.Server, tabKey string) serverPage {
-	d := serverPage{V: a.view(ctx, s, true), Tab: tabKey, Tabs: allowedTabs(a.caps(ctx, s.ID)), Disk: a.M.DiskUsage(s), MaxRAM: a.maxRAM(ctx), HostRAM: decimal(a.lang(), float64(a.M.HostStats(ctx).MemTotal)/(1<<30)), DataDir: a.M.Paths(s).DataDir}
-	if !d.V.Status.Busy() {
+	d := a.headPage(ctx, a.view(ctx, s, true))
+	d.Tab, d.Tabs, d.DataDir = tabKey, allowedTabs(a.caps(ctx, s)), a.M.Paths(s).DataDir
+	d.MaxRAM, d.HostRAM = a.maxRAM(ctx), decimal(a.lang(), float64(a.M.HostStats(ctx).MemTotal)/(1<<30))
+	if !d.V.Status.Busy() && s.Move == nil {
 		d.Update = a.updateHint(ctx, s)
 	}
 	d.Stats = statsData{Spark: spark(nil), MemUsed: d.V.MemUsed, MemGB: s.MemoryGB}
@@ -675,7 +678,7 @@ func (a *App) serverPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t := r.FormValue("tab")
-	allowed := allowedTabs(a.caps(r.Context(), s.ID))
+	allowed := allowedTabs(a.caps(r.Context(), s))
 	if !slices.ContainsFunc(allowed, func(x tab) bool { return x.Key == t }) {
 		if len(allowed) == 0 {
 			http.NotFound(w, r)
@@ -710,7 +713,7 @@ func (a *App) serverSuspend(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	time.Sleep(150 * time.Millisecond)
-	a.partial(w, "server", "srvHead", serverPage{V: a.view(r.Context(), s, false), Disk: a.M.DiskUsage(s)})
+	a.partial(w, "server", "srvHead", a.headPage(r.Context(), a.view(r.Context(), s, false)))
 }
 
 func (a *App) serverAction(w http.ResponseWriter, r *http.Request) {
@@ -741,7 +744,7 @@ func (a *App) serverAction(w http.ResponseWriter, r *http.Request) {
 		a.partial(w, "overview", "serverRow", v)
 		return
 	}
-	a.partial(w, "server", "srvHead", serverPage{V: v, Disk: a.M.DiskUsage(s)})
+	a.partial(w, "server", "srvHead", a.headPage(r.Context(), v))
 }
 
 func (a *App) serverCommand(w http.ResponseWriter, r *http.Request) {

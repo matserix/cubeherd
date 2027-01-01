@@ -24,6 +24,7 @@ Guiding principle: the dashboard runs alongside the Minecraft servers and must n
 ```
 $CUBEHERD_DATA/               # default: /srv/cubeherd (root) or ./cubeherd-data
 ├── cubeherd.json             # global settings including the password hash
+├── migrations.json           # moves between nodes and their state (dashboard only)
 └── servers/
     └── <id>/
         ├── cubeherd.json     # server definition (source of truth)
@@ -80,6 +81,26 @@ remote agents from the settings (`nodes` in `cubeherd.json`, token and pinned fi
   in one place. Pages that mix nodes (overview, sidebar) name the node per link (`srv`), and table rows get unique ids (`row-<node>-<id>`).
 - **Wizard.** `/servers/new` is the placement step: pick a node (skipped when there is only one), then the usual wizard on `/n/<node>/s/new`.
 
+## Moving a server
+
+`internal/migrate.Runner` lives in the dashboard and moves a server from one node to another in the background. The nodes never talk to each other: the dashboard relays the data through
+the `Transfer` part of the Node interface, so an agent stays reachable by the dashboard only.
+
+- **Steps.** prepare (check, folder and image on the target) → lock (lock and stop the source) → copy (`data` and local backups as tar streams) → verify → commit (the target gets the definition) →
+  start → finish (mark the source as the old copy, move the grants) → done. Each state is on disk in `migrations.json` (mode 0600) before its step begins, and every step can be repeated. A dashboard
+  that restarts before the commit rolls the move back, later it continues. A `migrations.json` that cannot be read stops the start: without it, locked servers would have no way out.
+- **Never two running copies.** The lock is part of the server definition (`Move` with the job id and a phase, `moving` or `moved`) and enforced by the node itself, not only by the UI. Up to the commit a failure or a cancel unlocks the source.
+  Afterwards the move goes forward (only a server that has never run on the target is still rolled back), and the source is only released when the target confirms that its copy is gone, or by a forced release that the user confirms with the server id.
+- **Verification.** The dashboard hashes the stream it relays (SHA-256); the target reads its files back from disk and must arrive at the same sum.
+- **Older job files.** `migrations.json` can come from a backup. A job read from it therefore asks both nodes before it unlocks or removes anything: a source marked as moved, or a target that has the server for good, turns it forward.
+  The server is recognised by its creation date (`Job.Born`, `Job.Same`), not only by its id, so another server that has taken its place on the target never counts as the copy.
+- **Old copy.** A completed job waits for a decision (`keep`, `deleted`, `released`). `/migrations/{job}/…` names only the job; source and target always come from it, never from the URL or the default node.
+  Whoever holds `server.delete` on either side decides, because grants on the server have moved to the target by then. Until the target can have the server (`Job.OnTarget`), a grant on
+  that server there is left over from an earlier one and does not count. Errors of the nodes contain addresses, so only users with rights on both nodes see more than the fixed sentence.
+- **UI.** The layout contains `#moves`, which reads the stored jobs and asks no node. It polls every 3 s while a move the user may see is active, every 20 s while a decision is open, and otherwise only with the refresh of the overview and with status changes on a server page.
+  `app.js` opens the question on its own unless a dialog is open or the user is typing; closing it leaves the banner. A dismissed failure is remembered per browser.
+- **Compatibility.** `api.Info.Transfer` says that a node knows the lock. Agents without it are neither offered nor accepted as source or target. A node that takes part in an active move cannot be removed.
+
 ## Accounts and access control
 
 An opt-in mode (`config.Settings.Accounts`); without it nothing here runs and no database file exists. With it, `internal/access` owns `cubeherd.db` (SQLite through the pure Go driver `modernc.org/sqlite`, so the build stays `CGO_ENABLED=0`; WAL mode). Servers, backups and node settings are untouched and stay in their folders and in `cubeherd.json`.
@@ -118,6 +139,8 @@ Optional per node (`config.Settings.Metrics` for the embedded node and for an ag
 | Stopped | exited with exit code 0 / 143 |
 | Crashed | exited with any other exit code, or `restarting`; cause taken from the last log lines |
 | Not created | definition exists, container missing |
+| Moving | the definition is locked by a move that is still running |
+| Moved | the definition is locked as the old copy of a completed move |
 
 ## Packages
 
@@ -131,7 +154,8 @@ internal/docker       minimal Engine API client (list, inspect, start/stop, logs
 internal/api          wire types shared by dashboard and agent (View, Info, fingerprint helper)
 internal/agent        `cubeherd agent`: HTTPS node API with self-signed certificate and bearer token
 internal/remote       agent client: pinned certificate fingerprint, Probe for trust on first use
-internal/node         the Node interface, split by feature (Servers, Console, Live, Files, Addons, Backups, Host); implemented by the manager (in process) and by remote (over the agent API)
+internal/migrate      moves servers between nodes in the background: job states, relay, rollback, `migrations.json`
+internal/node         the Node interface, split by feature (Servers, Console, Live, Files, Addons, Backups, Host, Metrics, Transfer); implemented by the manager (in process) and by remote (over the agent API)
 internal/server       server definition, on-disk store, Compose generation, status derivation
 internal/s3           minimal S3 client (SigV4, multipart upload) for external backups, standard library only
 internal/update       newest GitHub release (cached, looked up lazily on page views)

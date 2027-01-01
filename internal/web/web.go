@@ -24,6 +24,7 @@ import (
 	"cubeherd/internal/auth"
 	"cubeherd/internal/config"
 	"cubeherd/internal/i18n"
+	"cubeherd/internal/migrate"
 	"cubeherd/internal/node"
 	"cubeherd/internal/nodes"
 	"cubeherd/internal/sources"
@@ -52,6 +53,8 @@ type App struct {
 	DataDir string
 	Listen  string
 	Updates *update.Checker
+	// Moves moves servers between nodes. It is set before the first request; nil switches the feature off.
+	Moves *migrate.Runner
 
 	sess auth.Sessions
 	lim  *auth.Limiter
@@ -104,7 +107,7 @@ func New(reg *nodes.Registry, src *sources.Client, cfg *config.Store, dataDir, l
 func (a *App) loadTemplates() error {
 	a.pages = map[string]map[string]*template.Template{}
 	for _, l := range i18n.Languages {
-		base, err := template.New("base").Funcs(newFuncs(l.Code)).ParseFS(templateFS, "templates/layout.html", "templates/partials.html")
+		base, err := template.New("base").Funcs(newFuncs(l.Code)).ParseFS(templateFS, "templates/layout.html", "templates/partials.html", "templates/migrate.html")
 		if err != nil {
 			return err
 		}
@@ -202,6 +205,18 @@ func (a *App) Handler() http.Handler {
 	rt.handle("GET /servers/{id}/stats", onServer(access.StatsServer), a.h((*App).serverStats))
 	rt.handle("GET /servers/{id}/uninstall", onServer(access.ServerDelete), a.h((*App).uninstallModal))
 	rt.handle("POST /servers/{id}/uninstall", onServer(access.ServerDelete).log("server.delete"), a.h((*App).uninstallPost))
+
+	rt.handle("GET /servers/{id}/move", onServer(access.ServerDelete), a.h((*App).moveDialog))
+	rt.handle("POST /servers/{id}/move/check", onServer(access.ServerDelete), a.h((*App).moveCheck))
+	rt.handle("POST /servers/{id}/move", onServer(access.ServerDelete).log("server.move", form("to")), a.h((*App).moveStart))
+	// These name the move and not a server; the handlers check the rights on both nodes and write the audit entries.
+	rt.handle("GET /migrations", open(), a.p((*App).movesPartial))
+	rt.handle("GET /migrations/{job}", open(), a.p((*App).moveAsk))
+	rt.handle("GET /migrations/{job}/release", open(), a.p((*App).moveReleaseDialog))
+	rt.handle("POST /migrations/{job}/cancel", open(), a.p((*App).moveCancel))
+	rt.handle("POST /migrations/{job}/keep", open(), a.p((*App).moveKeep))
+	rt.handle("POST /migrations/{job}/delete", open(), a.p((*App).moveDelete))
+	rt.handle("POST /migrations/{job}/release", open(), a.p((*App).moveRelease))
 
 	rt.handle("GET /branding/{kind}", public(), a.p((*App).brandAsset))
 	rt.handle("GET /settings/branding", global(access.SettingsManage), a.p((*App).brandingPage))
@@ -464,6 +479,7 @@ type Page struct {
 	Brand       Brand             // name, logo and colors (white label)
 	TwoFABy     string            // set while the grace period for the second factor runs: the date it ends
 	P           *access.Principal // the signed-in user's rights; nil in single-user mode (everything allowed)
+	Moves       movesData         // moves of servers between nodes
 	Account     string            // name of the signed-in user, "" in single-user mode
 }
 
@@ -480,6 +496,7 @@ func (a *App) render(w http.ResponseWriter, r *http.Request, page string, p Page
 	}
 	if page != "login" && page != "authpage" {
 		p.Nodes = a.refresh(r.Context(), false, rackMaxAge)
+		p.Moves = a.moves(p.P)
 		for _, n := range p.Nodes {
 			p.RackCount += len(n.Views)
 		}

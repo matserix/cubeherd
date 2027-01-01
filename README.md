@@ -106,6 +106,18 @@ The settings page marks which section applies to all nodes, only to the dashboar
 the dashboard pins its SHA-256 fingerprint when the node is added, so no certificate authority is involved. Every request also carries the bearer token; the agent stores only its hash and slows down repeated failures.
 Whoever holds an agent's token controls Docker on that host, so keep port 8421 on a LAN or VPN, exactly like the dashboard. If an agent's certificate is replaced, use **Nodes → Edit → Fetch from agent** to pin the new one.
 
+### Moving a server
+
+*Verschieben* / *Move* on a server's page moves it to another node with its world, configuration, mods, settings and local backups.
+
+- **Downtime.** The server is stopped before anything is copied and starts again on the target (if it was running before), so plan for the time the copy takes. All data passes through the dashboard, so its connection to both hosts sets the pace.
+- **New address.** You choose the port and address on the target; players need the new one. DNS records and other things outside Cubeherd are yours to change.
+- **In the background.** You can close the browser. The copy is compared with the original before the target may use it. If something fails before that, you cancel, or the dashboard restarts while it copies, the move is undone: the original is unlocked and starts again if it was running.
+- **The old copy** stays on its host, stopped and locked, so that two copies never run. Cubeherd asks whether to **keep** it (locked, it still takes up disk space) or **delete** it for good. A kept copy is marked as moved in the overview and can be deleted later on its page. External backups are never deleted.
+- **Going back.** *Use original again* unlocks the old copy once the server no longer exists on the target. If the target host is lost for good, this also works without its answer, but only after a warning: should that host come back, two copies could run. If the source host is lost while a move is being undone, you can end the move the same way; the original is then unlocked as soon as its host is back.
+- **Requirements.** Dashboard and both agents need a release with this feature, both nodes must be reachable, and the target needs enough disk space. Do not go back to an older release while a server is moving or an old copy is kept: it does not know the lock.
+- **Rights** in [multi-user mode](#users-and-roles): *delete* on the source and *create* on the target node. Rights that were given on the server itself move along with it.
+
 ### Upgrading
 
 - **Existing single-host installs need nothing.** The data directory format is unchanged and the first start creates the embedded node. Existing bookmarks keep working.
@@ -172,7 +184,7 @@ By default Cubeherd has one shared password. For teams and communities there is 
   - **Self-registration**: off, open, or open with approval by an admin (right *Approve registrations*), optionally limited to e-mail domains and with a confirmed address required. A new account gets no servers and no rights; approving only activates it. Registration is rate limited per address and has a hidden honeypot field. Set the public address so links in e-mails never come from the request's Host header.
 - **Limits for hosting:** a server can have a **disk quota** (*Settings → Resources*, needs the right *Resources*) next to its memory and CPU limit. Docker cannot enforce a quota on a folder, so Cubeherd measures every minute and acts in steps: from 90 percent a warning, from 100 percent nothing more is written through Cubeherd (uploads, file saves, world import) and the server cannot start, from 120 percent a running server is stopped. Data is never deleted, and deleting files is always possible. A host can **suspend** a server (right *Suspend servers*, Owner and Admin only): it is stopped and cannot be started until it is released. The **Customer** role is meant for people who rent a server; it runs and configures the game, files, add-ons and backups but not memory, CPU, ports or raw environment. Agents need this release for the quota and suspension to hold on their node.
 - **Hosting for other people:** see [docs/hosting.md](docs/hosting.md) for the recommended layout, the container profile (`CUBEHERD_HARDENED=true`: dropped capabilities, `no-new-privileges`, process, file and log limits, optional gVisor or Kata runtime), account settings and a checklist.
-- **Back up** `cubeherd.db` together with `cubeherd.json` and `access.key`: `cubeherd db backup <file>` writes a consistent copy of the database. `cubeherd user reset-owner [name]` creates or repairs an owner and sets a new password (it also switches password sign-in back on); run it on the host or with `docker exec`.
+- **Back up** `cubeherd.db` together with `cubeherd.json` and `access.key`: `cubeherd db backup <file>` writes a consistent copy of the database. If you move servers between nodes, include `migrations.json` as well. `cubeherd user reset-owner [name]` creates or repairs an owner and sets a new password (it also switches password sign-in back on); run it on the host or with `docker exec`.
 - **Agents are not part of this.** An agent token still gives full control of its host. The rights protect the dashboard; do not give people access to a host or an agent token that they should not have.
 - **Going back:** *Access → Users → End multi-user mode* returns to one shared password. Accounts stay in the database and are ignored. An older Cubeherd release without accounts support uses the single password again.
 
@@ -209,6 +221,7 @@ Agents add a second entry point with the same reach as an administrator: protect
 - **Uninstall:** keep the data or delete everything.
 - **Adopt** existing itzg containers (per node).
 - **Several hosts:** one dashboard for any number of agents, servers grouped by node, per-node ports and addresses, clear behaviour when a node is unreachable.
+- **Move a server** to another node in the background, with verified copy and a locked original until you decide about it. See [Moving a server](#moving-a-server).
 - **Backups:** manual, scheduled, automatic before updates, restore, download. Each backup shows the Minecraft or modpack version it was made with, and a restore can roll the server back to it. Optionally uploaded to S3-compatible storage (AWS S3, Backblaze B2, Hetzner, Wasabi, Cloudflare R2, MinIO), and optionally kept only there.
 - **Backup checks:** every archive is read back after it is made, damaged ones are flagged, and a banner warns when backups fail or stay overdue.
 - **Performance:** live TPS, tick time (MSPT), CPU and memory with a short history, per dimension on Forge and NeoForge. Queried over RCON only while the tab is open.
