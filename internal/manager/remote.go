@@ -188,6 +188,9 @@ func (m *Manager) pruneRemote(ctx context.Context, c *s3.Client, s *server.Serve
 
 // UploadBackup uploads an existing local archive in the background.
 func (m *Manager) UploadBackup(id, name string) error {
+	if err := m.checkMove(id); err != nil {
+		return err
+	}
 	s, err := m.Store.Get(id)
 	if err != nil {
 		return err
@@ -239,6 +242,11 @@ func (m *Manager) fetch(ctx context.Context, s *server.Server, o *Op, name strin
 
 // DeleteBackupEverywhere removes an archive from the local folder and the external storage.
 func (m *Manager) DeleteBackupEverywhere(ctx context.Context, s *server.Server, name string) error {
+	done, err := m.beginWrite(s.ID)
+	if err != nil {
+		return err
+	}
+	defer done()
 	if !backupName.MatchString(name) {
 		return os.ErrNotExist
 	}

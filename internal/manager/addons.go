@@ -201,6 +201,11 @@ func (m *Manager) removeDataFile(ctx context.Context, s *server.Server, rel stri
 
 // UploadAddon stores a JAR in the mods/plugins folder and remembers it as uploaded.
 func (m *Manager) UploadAddon(ctx context.Context, s *server.Server, name string, r io.Reader) error {
+	done, err := m.beginWrite(s.ID)
+	if err != nil {
+		return err
+	}
+	defer done()
 	if !ValidJarName(name) {
 		return errors.New(m.t("Ungültiger Dateiname; erlaubt sind .jar-Dateien ohne Pfad"))
 	}
@@ -219,6 +224,11 @@ func (m *Manager) UploadAddon(ctx context.Context, s *server.Server, name string
 
 // DeleteUpload removes a previously uploaded JAR.
 func (m *Manager) DeleteUpload(ctx context.Context, s *server.Server, name string) error {
+	done, err := m.beginWrite(s.ID)
+	if err != nil {
+		return err
+	}
+	defer done()
 	found := false
 	var rest []string
 	for _, u := range s.Uploads {

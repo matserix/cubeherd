@@ -169,7 +169,7 @@ func (m *Manager) checkQuotas(ctx context.Context) {
 		return
 	}
 	for _, s := range list {
-		if s.DiskGB <= 0 {
+		if s.DiskGB <= 0 || m.checkMove(s.ID) != nil {
 			continue
 		}
 		limit := int64(s.DiskGB) * quotaUnit

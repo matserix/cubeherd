@@ -55,7 +55,7 @@ func (a *App) relParam(w http.ResponseWriter, r *http.Request) (string, bool) {
 }
 
 func (a *App) fileTree(w http.ResponseWriter, r *http.Request, s *server.Server, rel string, closeEditor bool) {
-	d := treeData{ID: s.ID, Path: rel, Crumbs: crumbs(rel), Can: a.caps(r.Context(), s.ID), CloseEditor: closeEditor}
+	d := treeData{ID: s.ID, Path: rel, Crumbs: crumbs(rel), Can: a.caps(r.Context(), s), CloseEditor: closeEditor}
 	var err error
 	d.Entries, d.Truncated, err = a.M.List(r.Context(), s, rel)
 	if err != nil {
@@ -103,7 +103,7 @@ func (a *App) filesView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.partial(w, "server", "fileEditor", map[string]any{"ID": s.ID, "Path": rel, "Entry": st, "Text": text, "IsText": isText,
-		"Hint": fileHints[rel], "Can": a.caps(r.Context(), s.ID), "Live": a.view(r.Context(), s, false).Status.Up()})
+		"Hint": fileHints[rel], "Can": a.caps(r.Context(), s), "Live": a.view(r.Context(), s, false).Status.Up()})
 }
 
 func (a *App) filesSave(w http.ResponseWriter, r *http.Request) {
@@ -121,7 +121,7 @@ func (a *App) filesSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := a.M.WriteFile(r.Context(), s, rel, strings.NewReader(content)); err != nil {
-		a.fail(w, "Speichern fehlgeschlagen: %s", err.Error())
+		a.fail(w, "Speichern fehlgeschlagen: %s", a.t(err.Error()))
 		return
 	}
 	a.toast(w, "ok", "%s gespeichert.", path.Base(rel))
@@ -151,7 +151,7 @@ func (a *App) filesUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := a.M.WriteFile(r.Context(), s, joinRel(dir, name), f); err != nil {
-		a.fail(w, "Upload fehlgeschlagen: %s", err.Error())
+		a.fail(w, "Upload fehlgeschlagen: %s", a.t(err.Error()))
 		return
 	}
 	a.toast(w, "ok", "%s hochgeladen.", name)
@@ -173,7 +173,7 @@ func (a *App) filesDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := a.M.Remove(r.Context(), s, rel); err != nil {
-		a.fail(w, "Löschen fehlgeschlagen: %s", err.Error())
+		a.fail(w, "Löschen fehlgeschlagen: %s", a.t(err.Error()))
 		return
 	}
 	a.toast(w, "ok", "%s gelöscht.", path.Base(rel))
@@ -240,7 +240,7 @@ func (a *App) worldUpload(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxWorldUpload)
 	mr, err := r.MultipartReader()
 	if err != nil {
-		a.fail(w, "Upload fehlgeschlagen: %s", err.Error())
+		a.fail(w, "Upload fehlgeschlagen: %s", a.t(err.Error()))
 		return
 	}
 	// The ZIP is streamed to disk next to the server (not into /data) without buffering it in memory.
@@ -252,14 +252,14 @@ func (a *App) worldUpload(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err != nil {
-			a.fail(w, "Upload fehlgeschlagen: %s", err.Error())
+			a.fail(w, "Upload fehlgeschlagen: %s", a.t(err.Error()))
 			return
 		}
 		if part.FormName() != "world" {
 			continue
 		}
 		if tmp, err = a.M.StageWorld(s, part); err != nil {
-			a.fail(w, "Upload abgebrochen: %s", err.Error())
+			a.fail(w, "Upload abgebrochen: %s", a.t(err.Error()))
 			return
 		}
 		break

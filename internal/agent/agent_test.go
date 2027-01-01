@@ -33,6 +33,7 @@ type fake struct {
 	node.Backups
 	node.Host
 	node.Metrics
+	node.Transfer
 	started    []string
 	err        error
 	logs       []string
@@ -158,6 +159,10 @@ func TestEndToEnd(t *testing.T) {
 	f.err = manager.ErrBusy
 	if err := c.Stop("survival"); !errors.Is(err, manager.ErrBusy) {
 		t.Fatalf("Stop busy = %v", err)
+	}
+	f.err = manager.ErrMoving
+	if err := c.Stop("survival"); !errors.Is(err, manager.ErrMoving) {
+		t.Fatalf("Stop moving = %v", err)
 	}
 	f.err = server.ErrNotFound
 	if err := c.Restart("nope"); !errors.Is(err, server.ErrNotFound) {

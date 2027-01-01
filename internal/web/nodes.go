@@ -223,9 +223,21 @@ func (a *App) nodeSave(w http.ResponseWriter, r *http.Request) {
 	redirect(w, r, "/nodes")
 }
 
+// nodeMoving refuses to remove a node that a move still needs.
+func (a *App) nodeMoving(w http.ResponseWriter, info nodes.Info) bool {
+	if a.Moves == nil || !a.Moves.NodeBusy(info.ID) {
+		return false
+	}
+	a.fail(w, "Ein Server zieht gerade von oder nach %s um. Der Node lässt sich danach entfernen.", info.Name)
+	return true
+}
+
 func (a *App) nodeRemoveModal(w http.ResponseWriter, r *http.Request) {
 	info, ok := a.nodeEntry(w, r)
 	if !ok {
+		return
+	}
+	if a.nodeMoving(w, info) {
 		return
 	}
 	a.partial(w, "nodes", "nodeRemove", info)
@@ -234,6 +246,9 @@ func (a *App) nodeRemoveModal(w http.ResponseWriter, r *http.Request) {
 func (a *App) nodeRemove(w http.ResponseWriter, r *http.Request) {
 	info, ok := a.nodeEntry(w, r)
 	if !ok {
+		return
+	}
+	if a.nodeMoving(w, info) {
 		return
 	}
 	if err := a.Reg.Remove(info.ID); err != nil {

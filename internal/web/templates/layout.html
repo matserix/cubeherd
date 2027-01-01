@@ -40,6 +40,7 @@
     </div>
   </aside>
   <main class="main" id="main">
+    {{template "moves" .Moves}}
     {{with .TwoFABy}}<div class="callout accent app-update"><div><b>{{t "Richte die Zwei-Faktor-Anmeldung ein"}}</b><span class="muted">{{t "Sie ist für dein Konto bis zum %s Pflicht." .}} <a href="/account/2fa/setup">{{t "Jetzt einrichten"}}</a></span></div></div>{{end}}
     {{with .Update}}<div class="callout accent app-update"><div><b>{{t "Cubeherd %s ist verfügbar" .Tag}}</b><span class="muted">{{t "Du nutzt Version %s." $.Version}} <a href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{t "Auf GitHub ansehen"}}</a></span>
       {{if .Notes}}<details><summary>{{t "Neuerungen anzeigen"}}</summary><pre class="release-notes">{{.Notes}}</pre></details>{{end}}</div>
@@ -57,7 +58,7 @@
 {{range .Nodes}}{{$n := .}}
 {{if $multi}}<div class="rack-node{{if eq .Status.State "offline"}} off{{end}}" title="{{.Name}}"><b><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2.5" width="12" height="4.5" rx="1"/><rect x="2" y="9" width="12" height="4.5" rx="1"/><path d="M5 4.75h.01M5 11.25h.01"/></svg><span>{{.Name}}</span><i class="dot s-{{nodeCSS .Status.State}}" aria-label="{{nodeState .Status.State}}"></i></b>{{if canN $ "stats.node" .ID}}<a class="rack-stat" href="/n/{{.ID}}/stats" title="{{t "Statistik"}}"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 13V3M2 13h12M5 10l3-3 2 2 4-4"/></svg></a>{{end}}<span class="label num">{{len .Views}}</span></div>
 <div class="rack-group">{{end}}
-{{range .Views}}<a href="{{srv .S}}" class="{{if $n.Stale}}dim{{end}}" aria-current="{{and (eq $.Current .S.ID) (eq $.CurrentNode .S.Node)}}"><span class="nm"><i class="dot s-{{.Status.CSS}}"></i><span>{{.S.Name}}</span></span><span class="meta">{{t .Status.Label}}</span></a>
+{{range .Views}}<a href="{{srv .S}}" class="{{if $n.Stale}}dim{{end}}" aria-current="{{and (eq $.Current .S.ID) (eq $.CurrentNode .S.Node)}}"><span class="nm"><i class="dot s-{{.Status.CSS}}"></i><span>{{.S.Name}}</span></span>{{if and .S.Move (eq .S.Move.Phase "moved") .S.Move.ToName}}<span class="meta to" title="{{t .Status.Label}} → {{.S.Move.ToName}}">{{t .Status.Label}} → {{.S.Move.ToName}}</span>{{else}}<span class="meta">{{t .Status.Label}}</span>{{end}}</a>
 {{else}}{{if $multi}}<p class="rack-empty">{{t "Noch keine Server."}}</p>{{end}}{{end}}
 {{if $multi}}</div>{{end}}{{end}}
 {{if and (not .RackCount) (not $multi)}}<p class="muted" style="padding:0 10px;font-size:13px">{{t "Noch keine Server."}}</p>{{end}}{{end}}

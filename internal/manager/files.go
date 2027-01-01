@@ -266,6 +266,11 @@ func (m *Manager) ReadText(ctx context.Context, s *server.Server, rel string) (s
 // WriteFile replaces or creates a file inside /data. rel's containment is checked by writeDataFile itself,
 // race-safely (see safefs_unix.go), which is also why there is no separate check here.
 func (m *Manager) WriteFile(ctx context.Context, s *server.Server, rel string, r io.Reader) error {
+	done, err := m.beginWrite(s.ID)
+	if err != nil {
+		return err
+	}
+	defer done()
 	if rel == "" {
 		return ErrOutside
 	}
@@ -274,6 +279,11 @@ func (m *Manager) WriteFile(ctx context.Context, s *server.Server, rel string, r
 
 // Remove deletes a file or folder inside /data (never /data itself).
 func (m *Manager) Remove(ctx context.Context, s *server.Server, rel string) error {
+	done, err := m.beginWrite(s.ID)
+	if err != nil {
+		return err
+	}
+	defer done()
 	if rel == "" {
 		return ErrOutside
 	}

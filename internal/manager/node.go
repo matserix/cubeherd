@@ -105,6 +105,11 @@ func (m *Manager) HostStats(ctx context.Context) host.Stats { return m.Hoster.Re
 // StageWorld streams an uploaded world ZIP to disk next to the server (not into /data),
 // without buffering it in memory, and returns the path to hand to ImportWorld.
 func (m *Manager) StageWorld(s *server.Server, r io.Reader) (string, error) {
+	done, err := m.beginWrite(s.ID)
+	if err != nil {
+		return "", err
+	}
+	defer done()
 	tmp := filepath.Join(m.Store.Dir(s.ID), ".world-upload.zip")
 	f, err := os.Create(tmp)
 	if err != nil {

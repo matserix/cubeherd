@@ -4,6 +4,7 @@ package host
 import (
 	"context"
 	"sync"
+	"syscall"
 	"time"
 
 	"cubeherd/internal/docker"
@@ -47,4 +48,13 @@ func (r *Reader) Read(ctx context.Context) Stats {
 	s.DiskUsed, s.DiskTotal = disk(r.DataDir)
 	r.cache, r.cachedAt = s, time.Now()
 	return s
+}
+
+// Free returns the bytes an unprivileged process can still write below path.
+func Free(path string) (int64, error) {
+	var st syscall.Statfs_t
+	if err := syscall.Statfs(path, &st); err != nil {
+		return 0, err
+	}
+	return int64(st.Bavail) * int64(st.Bsize), nil
 }

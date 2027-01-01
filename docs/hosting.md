@@ -62,6 +62,28 @@ The Customer role runs and configures the game, files, add-ons and backups. It c
 the raw environment, or create and delete servers; those are yours. Customers see only their own servers; a server
 they may not see answers 404.
 
+Moving a server to another node needs *delete* on the source and *create* on the target node, so customers cannot do
+it. Their role on the server moves along with it, but they need the new address. Do not switch accounts off while a
+server is moving: the roles given on that server would stay on the old node.
+
+A move copies the server's data folder (or data volume) and its local backups, nothing else. If you imported a container
+that keeps other data in anonymous volumes, copy that data yourself before the move: deleting the old copy or undoing the
+move can remove the stopped container, and with it the last reference to those volumes, so `docker volume prune` may
+delete them.
+
+Before you rely on moves, know these limits:
+
+- **One dashboard.** Move servers and decide about old copies from one dashboard only. Another one does not know the
+  moves of the first and can neither release nor delete its old copies.
+- **Downgrades.** Decide about all old copies before you go back to a version without moves. It drops the lock, and one
+  click on *Start* then runs a second copy.
+- **`migrations.json` is lost.** The old copy stays locked and no dashboard can unlock it. Once you are sure that the
+  other copy is gone, remove `"move"` from `servers/<id>/cubeherd.json` on its host by hand.
+- **Lock removed during a move.** Do not remove `"move"` by hand while a move is running. The new server can then stay
+  locked. If only that copy is in use, remove the files `.cubeherd-move*` from its server folder.
+- **Both hosts are lost.** If you end a move by force while neither node answers, a customer sees the server again only
+  when the source is back.
+
 ## Limits per server
 
 Set them when you create the server or later in *Settings* of the server (right *Resources*):
@@ -84,5 +106,5 @@ Set them when you create the server or later in *Settings* of the server (right 
 - [ ] Registration set to approval, e-mail confirmation on
 - [ ] Customer role used for every customer; nobody holds `server.advanced`, `files.write` on the whole host or
       node rights by accident
-- [ ] Backups of `cubeherd.db`, `cubeherd.json` and `access.key`
+- [ ] Backups of `cubeherd.db`, `cubeherd.json`, `access.key` and, with several nodes, `migrations.json`
 - [ ] Host updates and Docker updates scheduled

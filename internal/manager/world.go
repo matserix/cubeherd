@@ -179,7 +179,11 @@ func zipToTar(zr *zip.Reader, root, target string, w io.Writer) error {
 
 // ImportWorld replaces the world with the ZIP at zipPath (removed afterwards). The current state is backed up first.
 func (m *Manager) ImportWorld(s *server.Server, zipPath string) error {
-	if err := m.checkWritable(s); err != nil {
+	err := m.checkMove(s.ID)
+	if err == nil {
+		err = m.checkWritable(s)
+	}
+	if err != nil {
 		os.Remove(zipPath)
 		return err
 	}
@@ -194,7 +198,7 @@ func (m *Manager) ImportWorld(s *server.Server, zipPath string) error {
 		os.Remove(zipPath)
 		return err
 	}
-	return m.run(s.ID, server.StatusImporting, func(o *Op) error {
+	err = m.run(s.ID, server.StatusImporting, func(o *Op) error {
 		defer os.Remove(zipPath)
 		defer zr.Close()
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
@@ -240,6 +244,13 @@ func (m *Manager) ImportWorld(s *server.Server, zipPath string) error {
 		}
 		return nil
 	})
+	if err != nil {
+		zr.Close()
+	}
+	if errors.Is(err, ErrMoving) {
+		os.Remove(zipPath) // locked since the check above
+	}
+	return err
 }
 
 // zipSize counts the regular files below root and their uncompressed size.

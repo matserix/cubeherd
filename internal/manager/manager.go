@@ -42,12 +42,13 @@ type Manager struct {
 	// Hardening, when set, is the container profile for every server on this host (set by main).
 	Hardening *server.Hardening
 
-	mu    sync.Mutex
-	ops   map[string]*Op
-	disk  map[string]diskEntry
-	crash map[string]crashEntry
-	cache map[string]cacheEntry
-	phase map[string]*phaseEntry
+	mu     sync.Mutex
+	ops    map[string]*Op
+	writes map[string]int // writes in flight that are not operations, see beginWrite
+	disk   map[string]diskEntry
+	crash  map[string]crashEntry
+	cache  map[string]cacheEntry
+	phase  map[string]*phaseEntry
 
 	rcache map[string]remoteEntry // external backup listings per server
 	hmu    sync.Mutex             // serialises backup-health.json updates
@@ -219,6 +220,12 @@ func (o *Op) add(l string) {
 	o.mu.Unlock()
 }
 
+func (o *Op) running() bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return !o.done
+}
+
 // Since returns lines after index i, a channel that closes on the next change and whether the op ended.
 func (o *Op) Since(i int) ([]string, <-chan struct{}, bool) {
 	o.mu.Lock()
@@ -238,12 +245,7 @@ func (m *Manager) Op(id string) *Op {
 // Busy reports whether an operation is running for the server.
 func (m *Manager) Busy(id string) bool {
 	o := m.Op(id)
-	if o == nil {
-		return false
-	}
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	return !o.done
+	return o != nil && o.running()
 }
 
 func (m *Manager) opStatus(id string) server.Status {
@@ -257,14 +259,31 @@ func (m *Manager) opStatus(id string) server.Status {
 	return ""
 }
 
+// ErrBusy is returned while another operation runs (translated where it is shown).
 var ErrBusy = errors.New("Für diesen Server läuft bereits eine Aktion")
 
-// run starts fn in the background as the server's current operation.
+// run starts fn in the background as the server's current operation. It looks at the move lock while it claims the
+// slot, so an operation that passed an earlier check cannot start after the lock was set.
 func (m *Manager) run(id string, st server.Status, fn func(o *Op) error) error {
+	return m.claim(id, st, false, fn)
+}
+
+// runLocked is run without looking at the move lock, for the operations of a move itself.
+func (m *Manager) runLocked(id string, st server.Status, fn func(o *Op) error) error {
+	return m.claim(id, st, true, fn)
+}
+
+func (m *Manager) claim(id string, st server.Status, locked bool, fn func(o *Op) error) error {
 	m.mu.Lock()
-	if o := m.ops[id]; o != nil && !o.done {
+	if !locked {
+		if err := m.checkMove(id); err != nil {
+			m.mu.Unlock()
+			return err
+		}
+	}
+	if o := m.ops[id]; o != nil && o.running() {
 		m.mu.Unlock()
-		return errors.New(m.t(ErrBusy.Error()))
+		return ErrBusy
 	}
 	o := &Op{Status: st, notify: make(chan struct{})}
 	m.ops[id] = o
@@ -340,6 +359,12 @@ func (m *Manager) View(ctx context.Context, s *server.Server, withStats bool) Vi
 	v.C = m.inspect(ctx, s)
 	v.Quota = m.QuotaOf(s)
 	v.Status = server.Derive(v.C, m.opStatus(s.ID), m.Store.DataDir(s))
+	if s.Move != nil && !m.Busy(s.ID) {
+		v.Status = server.StatusMoving
+		if s.Move.Phase == server.MoveMoved {
+			v.Status = server.StatusMoved
+		}
+	}
 	if v.Status == server.StatusRunning && m.Store.DataDir(s) == "" {
 		// Data in a Docker volume: check the autopause marker from inside the container.
 		e := m.cached("paused:"+s.ID, 10*time.Second, func() cacheEntry {
@@ -514,6 +539,9 @@ func (m *Manager) Create(s *server.Server) error {
 }
 
 func (m *Manager) Start(id string) error {
+	if err := m.checkMove(id); err != nil {
+		return err
+	}
 	s, err := m.Store.Get(id)
 	if err != nil {
 		return err
@@ -535,6 +563,9 @@ func (m *Manager) Start(id string) error {
 }
 
 func (m *Manager) Stop(id string) error {
+	if err := m.checkMove(id); err != nil {
+		return err
+	}
 	s, err := m.Store.Get(id)
 	if err != nil {
 		return err
@@ -547,6 +578,9 @@ func (m *Manager) Stop(id string) error {
 }
 
 func (m *Manager) Restart(id string) error {
+	if err := m.checkMove(id); err != nil {
+		return err
+	}
 	s, err := m.Store.Get(id)
 	if err != nil {
 		return err
@@ -579,6 +613,9 @@ func (m *Manager) Apply(s *server.Server, pull, restart bool) error {
 
 // ApplyUpdate is Apply with an optional backup before anything changes.
 func (m *Manager) ApplyUpdate(s *server.Server, pull, restart, backupFirst bool) error {
+	if err := m.checkMove(s.ID); err != nil {
+		return err
+	}
 	if !restart && !pull {
 		return m.Store.Save(s, m.globals())
 	}
@@ -622,7 +659,10 @@ const (
 func (m *Manager) ArchiveDir() string { return filepath.Join(m.Store.Root(), "archive") }
 
 func (m *Manager) Uninstall(id, mode string) error {
-	s, err := m.Store.Get(id)
+	if err := m.checkMove(id); err != nil {
+		return err
+	}
+	s, err := m.definition(id)
 	if err != nil {
 		return err
 	}
@@ -634,32 +674,56 @@ func (m *Manager) Uninstall(id, mode string) error {
 				return fmt.Errorf(m.t("Abschluss-Backup fehlgeschlagen, nichts gelöscht: %w"), err)
 			}
 		}
-		if err := m.compose(ctx, s, o, "down", "--timeout", "60"); err != nil {
-			// Fall back to removing the container directly (e.g. compose file damaged).
-			if err := m.Docker.Remove(ctx, s.Container(), true); err != nil && !errors.Is(err, docker.ErrNotFound) {
-				return err
-			}
+		if err := m.removeContainer(ctx, s, o); err != nil {
+			return err
 		}
 		if mode == RemoveKeepData {
 			return m.Store.RemoveDefinition(id)
 		}
-		if s.DataDir != "" {
-			// Imported servers keep foreign data folders untouched.
-			return m.Store.RemoveDir(id)
-		}
-		if err := m.Store.RemoveDir(id); err != nil && errors.Is(err, fs.ErrPermission) {
-			// Files written by the container user: remove them from inside a throwaway container.
-			o.add("[cubeherd] " + m.t("Dateien gehören dem Container-Benutzer, lösche per Docker"))
-			cmd := exec.CommandContext(ctx, "docker", "run", "--rm", "-v", m.Store.Dir(id)+":/x", "--entrypoint", "rm", s.ImageRef(), "-rf", "/x/data")
-			if out, err := cmd.CombinedOutput(); err != nil {
-				return fmt.Errorf(m.t("löschen fehlgeschlagen: %s"), strings.TrimSpace(string(out)))
-			}
-			return m.Store.RemoveDir(id)
-		} else if err != nil {
+		return m.removeFolder(ctx, id, s, s.ImageRef(), o)
+	})
+}
+
+// definition loads servers/<id> for a step that must not hit another server. A folder that was copied by hand still
+// names the original, and with it the original's container and data.
+func (m *Manager) definition(id string) (*server.Server, error) {
+	s, err := m.Store.Get(id)
+	if err == nil && s.ID != id {
+		return nil, errors.New(m.t("Der Ordner %s ist eine Kopie des Servers „%s“ und kein eigener Server. Lösche ihn von Hand, wenn du ihn nicht brauchst.", m.Store.Dir(id), s.ID))
+	}
+	return s, err
+}
+
+// removeContainer takes the server's container and network down.
+func (m *Manager) removeContainer(ctx context.Context, s *server.Server, o *Op) error {
+	if err := m.compose(ctx, s, o, "down", "--timeout", "60"); err != nil {
+		// Fall back to removing the container directly (e.g. compose file damaged).
+		if err := m.Docker.Remove(ctx, s.Container(), true); err != nil && !errors.Is(err, docker.ErrNotFound) {
 			return err
 		}
+	}
+	return nil
+}
+
+// removeFolder deletes servers/<id>, the folder of s. Imported servers keep foreign data folders and volumes untouched.
+func (m *Manager) removeFolder(ctx context.Context, id string, s *server.Server, image string, o *Op) error {
+	err := m.Store.RemoveDir(id)
+	if s.DataDir != "" || !errors.Is(err, fs.ErrPermission) {
+		return err
+	}
+	// Files written by the container user: remove them from inside a throwaway container.
+	o.add("[cubeherd] " + m.t("Dateien gehören dem Container-Benutzer, lösche per Docker"))
+	helper := helperName(s, "remove")
+	if err := m.runHelper(helper, func() error {
+		cmd := exec.CommandContext(ctx, "docker", "run", "--rm", "--name", helper, "-v", m.Store.Dir(id)+":/x", "--entrypoint", "rm", image, "-rf", "/x/data")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf(m.t("löschen fehlgeschlagen: %s"), strings.TrimSpace(string(out)))
+		}
 		return nil
-	})
+	}); err != nil {
+		return err
+	}
+	return m.Store.RemoveDir(id)
 }
 
 // ---------------- Ports & disk ----------------

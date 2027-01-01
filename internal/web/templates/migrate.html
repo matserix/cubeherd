@@ -1,0 +1,135 @@
+{{/* Moves of servers between nodes. "moves" is part of the layout and replaces itself while something is going on. hx-disinherit keeps
+     its own swap settings away from the buttons inside; their ids let htmx keep the focus. Links name the node, because this is shown on every page. */}}
+{{define "moves"}}<div id="moves" data-key="{{.Key}}" hx-get="/migrations" hx-trigger="{{with .Poll}}every {{.}}, {{end}}moves-refresh from:body" hx-swap="outerHTML" hx-disinherit="*">
+{{range .Active}}<div class="callout accent move"><div>
+  <b>{{t "%s zieht um: %s → %s" .Name .FromName .ToName}}</b>
+  <div class="move-line"><span>{{t .Step}} …</span>{{if eq .State "copy"}}<span class="num">{{t "%s von %s" (size .Copied) (size .Total)}} · {{printf "%.0f" (pct .Copied .Total)}} %</span>{{end}}</div>
+  {{if eq .State "copy"}}{{$p := printf "%.0f" (pct .Copied .Total)}}<div class="meter" role="progressbar" aria-label="{{t "Kopiert"}}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{$p}}"><i style="width:{{$p}}%"></i></div>{{end}}
+  {{with .Waiting}}<p class="move-note">{{t "Cubeherd versucht es weiter."}} {{.}}</p>{{end}}
+  <span class="muted">{{t "Du kannst die Seite schließen, der Umzug läuft weiter."}}</span></div>
+  {{if .Decides}}<div class="actions" style="flex:none">
+    {{if .CanCancel}}<button class="btn sm" id="mv-cancel-{{.ID}}" hx-post="/migrations/{{.ID}}/cancel" hx-swap="none" hx-disabled-elt="this" hx-confirm="{{t "Die Kopie auf dem Ziel wird verworfen. Das Original wird entsperrt und startet wieder, wenn es vorher lief."}}" data-dlg-title="{{t "Umzug abbrechen?"}}" data-dlg-ok="{{t "Umzug abbrechen"}}">{{t "Umzug abbrechen"}}</button>{{end}}
+    {{if .CanFinish}}<button class="btn sm" id="mv-finish-{{.ID}}" hx-post="/migrations/{{.ID}}/keep" hx-swap="none" hx-disabled-elt="this" hx-confirm="{{t "Der Umzug endet, ohne weiter auf %s zu warten. Die alte Kopie bleibt dort gesperrt." .FromName}}" data-dlg-title="{{t "Umzug abschließen?"}}" data-dlg-ok="{{t "Umzug abschließen"}}">{{t "Umzug abschließen"}}</button>{{end}}
+    {{if .CanRelease}}<button class="btn sm" id="mv-release-{{.ID}}" hx-get="/migrations/{{.ID}}/release" hx-target="#modal-card" hx-swap="innerHTML">{{t "Original wieder verwenden"}}</button>{{end}}
+  </div>{{end}}</div>
+{{end}}
+{{range .Ask}}<div class="callout {{if or .Error .Releasing}}warn{{else}}ok{{end}} move"{{if not .Decision}} data-move-ask="{{.ID}}"{{end}}><div>
+  <b>{{t "%s ist nach %s umgezogen" .Name .ToName}}</b>
+  {{with .Error}}<p class="move-note">{{.}}</p>{{end}}
+  <span class="muted">{{if .Releasing}}{{t "Es ist nicht sicher, ob das Original auf %s schon entsperrt ist." .FromName}}{{else}}{{t "Die alte Kopie auf %s ist gestoppt und gesperrt. Entscheide, was mit ihr passiert." .FromName}}{{end}}</span></div>
+  <div class="actions" style="flex:none">{{with .ToURL}}<a class="btn sm" href="{{.}}" style="text-decoration:none">{{t "Zum Server"}}</a>{{end}}{{if .CanRelease}}<button class="btn sm" id="mv-release-{{.ID}}" hx-get="/migrations/{{.ID}}/release" hx-target="#modal-card" hx-swap="innerHTML">{{t "Original wieder verwenden"}}</button>{{end}}{{if not .Decision}}<button class="btn sm primary" id="mv-ask-{{.ID}}" hx-get="/migrations/{{.ID}}" hx-target="#modal-card" hx-swap="innerHTML">{{t "Entscheiden"}}</button>{{end}}</div></div>
+{{end}}
+{{range .News}}<div class="callout {{if eq .State "done"}}ok{{else if eq .State "failed"}}crit{{else}}info{{end}} move" data-move-news="{{.ID}}" hidden><div>
+  {{if eq .State "done"}}<b>{{t "%s ist nach %s umgezogen" .Name .ToName}}</b>
+  {{else if eq .State "failed"}}<b>{{t "%s ist nicht nach %s umgezogen" .Name .ToName}}</b>
+  {{else}}<b>{{t "Der Umzug von %s nach %s wurde abgebrochen" .Name .ToName}}</b>{{end}}
+  {{with .Error}}<p class="move-note">{{.}}</p>{{end}}
+  <span class="muted">{{if eq .State "done"}}{{t "Spieler brauchen die neue Adresse."}}{{else if .SourceLocked}}{{t "Das Original auf %s ist noch gesperrt." .FromName}}{{else}}{{t "Das Original auf %s ist wieder entsperrt." .FromName}}{{end}}</span></div>
+  <div class="actions" style="flex:none">{{if .CanRelease}}<button class="btn sm" id="mv-release-{{.ID}}" hx-get="/migrations/{{.ID}}/release" hx-target="#modal-card" hx-swap="innerHTML">{{t "Original wieder verwenden"}}</button>{{end}}{{if eq .State "done"}}{{with .ToURL}}<a class="btn sm" href="{{.}}" style="text-decoration:none">{{t "Zum Server"}}</a>{{end}}{{end}}<button class="btn sm ghost" type="button" id="mv-hide-{{.ID}}" data-move-hide="{{.ID}}">{{t "Ausblenden"}}</button></div></div>
+{{end}}
+</div>{{end}}
+
+{{/* ---------- Hinweis auf der Seite einer gesperrten Kopie ---------- */}}
+{{define "moveNotice"}}{{$m := .Move}}
+{{if eq $m.Kind "moved"}}
+<div class="callout info"><div><b>{{t "Dieser Server ist nach %s umgezogen" $m.ToName}}</b><span class="muted">{{t "Das hier ist die alte Kopie. Sie ist gesperrt, damit nie zwei Kopien laufen. Ansehen und herunterladen geht weiter."}}{{if not $m.Job}} {{t "Dieses Dashboard kennt den Umzug nicht und kann die Kopie deshalb weder löschen noch entsperren."}}{{end}}</span></div>
+  <div class="actions" style="flex:none">{{with $m.ToURL}}<a class="btn sm primary" href="{{.}}" style="text-decoration:none">{{t "Zum Server"}}</a>{{end}}
+  {{with $m.Job}}{{if and .Decides (eq .State "done")}}{{template "moveDeleteButton" dict "J" . "Label" (t "Alte Kopie löschen") "Class" "btn sm danger"}}<button class="btn sm" hx-get="/migrations/{{.ID}}/release" hx-target="#modal-card">{{t "Original wieder verwenden"}}</button>{{end}}{{end}}</div></div>
+{{else if eq $m.Kind "locked"}}
+<div class="callout warn"><div><b>{{t "Dieser Server ist noch gesperrt"}}</b><span class="muted">{{if $m.Job.Superseded}}{{t "Der Umzug ist gescheitert, und der Server ist inzwischen auf einem anderen Node. Damit nie zwei Kopien laufen, bleibt diese hier gesperrt."}}{{else}}{{t "Der Umzug ist beendet. Cubeherd entsperrt den Server in Kürze, er bleibt aber gestoppt."}}{{end}}</span></div>
+  {{with $m.Job}}{{if .CanRelease}}<div class="actions" style="flex:none"><button class="btn sm" hx-get="/migrations/{{.ID}}/release" hx-target="#modal-card">{{t "Original wieder verwenden"}}</button></div>{{end}}{{end}}</div>
+{{else if eq $m.Kind "undo"}}
+<div class="callout accent"><div><b>{{t "Der Umzug wird rückgängig gemacht"}}</b><span class="muted">{{t "Der Server bleibt gesperrt, bis das erledigt ist."}}</span></div></div>
+{{else}}
+<div class="callout accent"><div><b>{{t "Dieser Server zieht nach %s um" $m.ToName}}</b><span class="muted">{{t "Er ist gestoppt und gesperrt, bis der Umzug fertig ist. Ansehen und herunterladen geht weiter."}}{{if not $m.Job}} {{t "Dieses Dashboard kennt den Umzug nicht und kann die Kopie deshalb weder löschen noch entsperren."}}{{end}}</span></div></div>
+{{end}}{{end}}
+
+{{define "moveDeleteButton"}}{{$j := .J}}<button class="{{.Class}}" type="button" hx-post="/migrations/{{$j.ID}}/delete" hx-vals='{{jsonVals "confirm" $j.Server}}' hx-swap="none" hx-disabled-elt="this" hx-confirm="{{t "Welt, Einstellungen und lokale Backups von {} werden auf %s endgültig gelöscht. Das lässt sich nicht rückgängig machen." $j.FromName}}" data-dlg-title="{{t "Alte Kopie endgültig löschen?"}}" data-dlg-detail="{{$j.Server}}" data-dlg-note="{{if $j.ExternalData}}{{t "Diese Daten liegen außerhalb von Cubeherd und bleiben: %s" $j.ExternalData}}{{else}}{{t "Der Server auf %s und externe Backups bleiben unberührt." $j.ToName}}{{end}}" data-dlg-ok="{{t "Endgültig löschen"}}" data-dlg-tone="danger" data-dlg-icon="trash">{{.Label}} <span class="spin-on-req"></span></button>{{end}}
+
+{{/* ---------- Umzug starten ---------- */}}
+{{define "moveModal"}}{{$s := .S}}
+<div class="modal-head"><h2 id="mv-title" tabindex="-1" autofocus>{{t "%s verschieben" $s.Name}}</h2><button class="btn sm ghost" data-close aria-label="{{t "Schließen"}}">✕</button></div>
+{{if .OldNode}}<div class="modal-body"><div class="callout warn"><div><b>{{t "%s kann noch keine Server verschieben" .Node}}</b><span class="muted">{{t "Der Agent dort ist zu alt. Lade auf diesem Host das neue Image."}}</span></div></div></div>
+<div class="modal-foot"><button class="btn ghost" type="button" data-close>{{t "Schließen"}}</button></div>
+{{else if not .Targets}}<div class="modal-body"><div class="callout warn"><div><b>{{t "Es gibt gerade kein mögliches Ziel"}}</b><span class="muted">{{t "Das Ziel muss erreichbar sein und die aktuelle Version haben."}}</span></div></div>{{template "moveOff" .Off}}</div>
+<div class="modal-foot"><button class="btn ghost" type="button" data-close>{{t "Schließen"}}</button></div>
+{{else}}<form hx-post="/servers/{{$s.ID}}/move">
+<div class="modal-body">
+  <input type="hidden" id="move-bytes" name="bytes" value="">
+  <label class="field"><span>{{t "Ziel"}}</span><select class="input" name="to" hx-get="/servers/{{$s.ID}}/move" hx-target="#move-target" hx-swap="innerHTML" hx-sync="this:replace">{{range .Targets}}<option value="{{.ID}}" {{if eq .ID $.To}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+  {{template "moveOff" .Off}}
+  <div id="move-target" class="move-target">{{template "moveTarget" .}}</div>
+  <div class="callout info"><div><b>{{t "Was passiert"}}</b><ul class="move-list">
+    <li>{{t "Der Server wird gestoppt und ist nicht erreichbar, bis alles kopiert ist. Bei großen Welten kann das lange dauern."}}</li>
+    <li>{{t "Spieler brauchen danach die neue Adresse. DNS-Einträge außerhalb von Cubeherd änderst du selbst."}}</li>
+    <li>{{t "Der Umzug läuft im Hintergrund, du kannst die Seite schließen."}}</li>
+    <li>{{t "Das Original bleibt danach gesperrt liegen, bis du entscheidest, ob es gelöscht wird."}}</li></ul></div></div>
+</div>
+<div class="modal-foot"><button class="btn ghost" type="button" data-close>{{t "Abbrechen"}}</button><button class="btn primary" id="move-go" disabled>{{t "Umzug starten"}} <span class="spin-on-req"></span></button></div>
+</form>{{end}}
+{{end}}
+
+{{define "moveOff"}}{{if .}}<p class="muted" style="font-size:12px">{{t "Gerade nicht möglich:"}} {{range $i, $n := .}}{{if $i}}, {{end}}{{$n.Name}} ({{if eq $n.Status.State "offline"}}{{t "nicht erreichbar"}}{{else}}{{t "Agent veraltet"}}{{end}}){{end}}</p>{{end}}{{end}}
+
+{{define "moveTarget"}}
+<div class="grid-2">
+  <label class="field"><span>Port</span><input class="input mono" id="move-port" name="port" value="{{.Port}}" inputmode="numeric" autocomplete="off" required>{{if .Moved}}<small>{{t "Port %d ist dort belegt." .S.Port}}</small>{{end}}</label>
+  <label class="field"><span>{{t "IP-Adresse"}}</span><select class="input mono" id="move-bind" name="bindIp"><option value="">{{t "Alle (*)"}}</option>{{range .BindIPs}}<option value="{{.}}" {{if eq . $.BindIP}}selected{{end}}>{{.}}</option>{{end}}</select></label>
+</div>
+<div id="move-check" role="status" hx-post="/servers/{{.S.ID}}/move/check" hx-trigger="load, input changed delay:600ms from:#move-port, change from:#move-bind" hx-target="this" hx-swap="innerHTML" hx-sync="this:replace"><p class="muted"><span class="spin-on-req" style="display:inline-block;vertical-align:-2px"></span> {{t "Das Ziel wird geprüft. Bei großen Servern dauert das etwas."}}</p></div>
+{{if .Update}}<button class="btn primary" id="move-go" disabled hx-swap-oob="true">{{t "Umzug starten"}} <span class="spin-on-req"></span></button>{{end}}
+{{end}}
+
+{{define "moveCheck"}}
+{{if .Errors}}<div class="callout crit"><div><b>{{t "So geht es nicht"}}</b><ul class="move-list">{{range .Errors}}<li>{{.}}</li>{{end}}</ul></div></div>{{end}}
+{{if .Warnings}}<div class="callout warn"><div><b>{{t "Bitte beachten"}}</b><ul class="move-list">{{range .Warnings}}<li>{{.}}</li>{{end}}</ul></div></div>{{end}}
+{{if not .Errors}}<p class="muted">✓ {{t "%s kann den Server aufnehmen. Zu kopieren: %s." .To (size .Bytes)}}</p>{{end}}
+<button class="btn primary" id="move-go" {{if .Errors}}disabled{{end}} hx-swap-oob="true">{{t "Umzug starten"}} <span class="spin-on-req"></span></button>
+{{if .Bytes}}<input type="hidden" id="move-bytes" name="bytes" value="{{.Bytes}}" hx-swap-oob="true">{{end}}
+{{end}}
+
+{{/* ---------- Nach dem Umzug ---------- */}}
+{{define "moveAsk"}}
+<div class="modal-head"><h2 tabindex="-1" autofocus>{{t "%s ist umgezogen" .Name}}</h2><button class="btn sm ghost" data-close aria-label="{{t "Schließen"}}">✕</button></div>
+<div class="modal-body" data-move-dialog="{{.ID}}" data-move-question="{{.ID}}">
+  <dl class="kv"><dt>{{t "Neuer Server"}}</dt><dd><b>{{.ToName}}</b> {{with .New}}{{template "pill" .Status}}{{end}}</dd>
+    <dt>{{t "Neue Adresse"}}</dt><dd class="mono">{{with .S}}{{with .BindIP}}{{.}}{{end}}:{{.Port}}{{else}}{{with .BindIP}}{{.}}{{end}}:{{.Port}}{{end}}</dd>
+    <dt>{{t "Alte Kopie"}}</dt><dd>{{.FromName}} · {{t "gestoppt und gesperrt"}}</dd></dl>
+  {{with .Error}}<div class="callout warn"><div class="move-note">{{.}}</div></div>{{end}}
+  {{if eq .Place "other"}}<div class="callout crit"><div><b>{{t "Auf %s ist jetzt ein anderer Server mit demselben Namen" .ToName}}</b><span class="muted">{{t "Lösche die alte Kopie nicht, sie ist vielleicht die einzige."}}</span></div></div>
+  {{else if eq .Place "gone"}}<div class="callout crit"><div><b>{{t "Der Server fehlt auf %s" .ToName}}</b><span class="muted">{{t "Lösche die alte Kopie nicht, sie ist vielleicht die einzige."}}</span></div></div>
+  {{else if not .New}}<div class="callout warn"><div><b>{{t "Der neue Server lässt sich gerade nicht prüfen"}}</b><span class="muted">{{template "movePlaceReason" .}} {{t "Lösche die alte Kopie erst, wenn du sicher bist, dass er läuft."}}</span></div></div>
+  {{else if .Down}}<div class="callout warn"><div><b>{{t "Der neue Server läuft nicht"}}</b><span class="muted">{{t "Vor dem Umzug lief er. Sieh nach, bevor du die alte Kopie löschst."}}</span></div></div>{{end}}
+  <p>{{t "Willst du die alte Kopie auf %s behalten oder endgültig löschen?" .FromName}}</p>
+  <p class="muted">{{t "Behalten: Sie bleibt gesperrt liegen und belegt weiter Speicherplatz. Du kannst sie später auf ihrer Seite löschen."}}</p>
+</div>
+<div class="modal-foot">{{with .ToURL}}<a class="btn ghost" href="{{.}}" style="text-decoration:none;margin-right:auto">{{t "Zum Server"}}</a>{{end}}
+  {{if and (ne .Place "gone") (ne .Place "other")}}{{template "moveDeleteButton" dict "J" . "Label" (t "Endgültig löschen") "Class" "btn danger"}}{{end}}
+  <button class="btn primary" type="button" hx-post="/migrations/{{.ID}}/keep" hx-swap="none" hx-disabled-elt="this">{{t "Behalten"}} <span class="spin-on-req"></span></button></div>
+{{end}}
+
+{{define "movePlaceReason"}}{{with .Status}}{{nodeReason .}}{{end}}{{.Err}}{{end}}
+
+{{define "moveRelease"}}
+<div class="modal-head"><h2 tabindex="-1" autofocus>{{t "Original wieder verwenden"}}</h2><button class="btn sm ghost" data-close aria-label="{{t "Schließen"}}">✕</button></div>
+{{if .Blocked}}<div class="modal-body" data-move-dialog="{{.ID}}">
+  <div class="callout info"><div>{{if eq .Blocked "working"}}<b>{{t "Das geht gerade nicht"}}</b><span class="muted">{{t "Der Umzug läuft noch und wird von selbst fortgesetzt"}}. {{.Waiting}}</span>
+  {{else}}<b>{{t "Der Server ist auf %s vorhanden" .ToName}}</b><span class="muted">{{t "Damit nie zwei Kopien laufen, bleibt das Original gesperrt. Lösche zuerst den Server auf %s, dann kannst du es wieder verwenden." .ToName}}</span>{{end}}</div></div></div>
+<div class="modal-foot"><button class="btn ghost" type="button" data-close>{{t "Schließen"}}</button></div>
+{{else}}<form hx-post="/migrations/{{.ID}}/release" hx-target="#modal-card" hx-swap="innerHTML">
+<div class="modal-body" data-move-dialog="{{.ID}}">
+  {{with .Force}}<input type="hidden" name="force" value="{{.}}">{{end}}
+  {{if eq .Force "source"}}<div class="callout warn"><div><b>{{t "Das Original bleibt vorerst gesperrt"}}</b><span class="muted">{{t "Cubeherd erreicht %s nicht. Der Umzug endet jetzt. Sobald der Host wieder erreichbar ist, wird das Original entsperrt, aber nicht gestartet." .FromName}}</span></div></div>
+  {{else}}{{if .Force}}<div class="callout crit"><div><b>{{t "Danach könnten zwei Kopien laufen"}}</b><span class="muted">
+    {{- if eq .Force "target"}}{{t "Cubeherd kann %s nicht fragen, ob der Server dort noch läuft." .ToName}} {{template "movePlaceReason" .}} {{t "Das heißt nicht, dass der Host aus ist, auch wenn nur das Token oder das Zertifikat abgelehnt wird. Mach nur weiter, wenn du sicher bist, dass der Server dort nicht mehr startet."}}
+    {{- else if eq .Force "server"}}{{t "Das Original ist vielleicht schon entsperrt, und der Server ist auch auf %s vorhanden. Mach nur weiter, wenn er dort gestoppt ist und nicht mehr startet." .ToName}}
+    {{- else if eq .Force "replaced"}}{{t "Auf %s ist jetzt ein anderer Server mit demselben Namen. Der umgezogene wurde dort ersetzt, das Original ist also vielleicht die einzige Kopie. Mach nur weiter, wenn er nicht auf einem anderen Node läuft." .ToName}}
+    {{- else if eq .Force "superseded"}}{{t "Der Server ist inzwischen auf einem anderen Node. Mach nur weiter, wenn du sicher bist, dass er dort nicht mehr startet."}}
+    {{- else}}{{t "Der Umzug endete, ohne das Original zu entsperren. Vielleicht hast du den Server inzwischen auf einem anderen Node wiederhergestellt. Mach nur weiter, wenn er dort nicht mehr startet."}}{{end}}</span></div></div>
+  {{else}}<p>{{t "Der Server ist auf %s nicht mehr vorhanden." .ToName}}</p>{{end}}
+  <p>{{t "Das Original auf %s wird entsperrt und bleibt gestoppt. Es hat den Stand von vor dem Umzug, alles Spätere fehlt." .FromName}} {{if eq .Force "replaced"}}{{t "Die Zugriffsrechte bleiben beim Server auf %s. Vergib sie für das Original neu." .ToName}}{{else}}{{t "Die Zugriffsrechte gelten wieder dort."}}{{end}}</p>{{end}}
+  <label class="field"><span>{{t "Zum Bestätigen eingeben:"}} <span class="mono">{{.Server}}</span></span><input class="input mono" name="confirm" autocomplete="off" spellcheck="false" data-confirm="{{.Server}}" data-confirm-btn="mv-go"></label>
+</div>
+<div class="modal-foot"><button class="btn ghost" type="button" data-close>{{t "Abbrechen"}}</button><button class="btn {{if .Force}}danger-solid{{else}}primary{{end}}" id="mv-go" disabled>{{if eq .Force "source"}}{{t "Umzug beenden"}}{{else}}{{t "Original wieder verwenden"}}{{end}} <span class="spin-on-req"></span></button></div>
+</form>{{end}}
+{{end}}

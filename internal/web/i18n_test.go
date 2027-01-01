@@ -13,6 +13,7 @@ import (
 
 	"cubeherd/internal/i18n"
 	"cubeherd/internal/manager"
+	"cubeherd/internal/migrate"
 	"cubeherd/internal/server"
 	"cubeherd/internal/sources"
 )
@@ -101,6 +102,12 @@ func usedKeys(t *testing.T) map[string]bool {
 	for _, v := range groupText {
 		add(v)
 	}
+	for _, v := range moveSteps {
+		add(v)
+	}
+	for _, v := range migrate.Texts() {
+		add(v)
+	}
 	for _, bt := range brandTokens {
 		add(bt.Label)
 		add(bt.Group)
@@ -115,7 +122,7 @@ func usedKeys(t *testing.T) map[string]bool {
 		add(tb.Label)
 	}
 	for _, v := range []string{"Modpack-Version", "Server-Image", "Minecraft-Version", "Mods", "Plugins",
-		manager.ErrBusy.Error(), manager.ErrOutside.Error(), manager.ErrNoWorld.Error(), server.ErrNotFound.Error(),
+		manager.ErrBusy.Error(), manager.ErrMoving.Error(), manager.ErrHasRun.Error(), manager.ErrOutside.Error(), manager.ErrNoWorld.Error(), server.ErrNotFound.Error(),
 		sources.ErrUnauthorized.Error()} {
 		add(v)
 	}

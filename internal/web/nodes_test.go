@@ -35,16 +35,43 @@ type fakeHost struct {
 	node.Backups
 	node.Host
 	node.Metrics
+	node.Transfer
 	prefix string
+
+	// For moves, see migrate_test.go. Without servers the host has the two built-in ones.
+	mu      sync.Mutex
+	servers map[string]*server.Server
+	calls   []string
+	check   api.TransferCheck // the last one asked for
+	report  api.TransferReport
+	taken   int // a port in use
 }
 
-func (f *fakeHost) Views(context.Context, bool) ([]api.View, error) {
+func (f *fakeHost) Views(ctx context.Context, _ bool) ([]api.View, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.servers != nil {
+		var out []api.View
+		for _, s := range f.servers {
+			out = append(out, f.View(ctx, s, false))
+		}
+		return out, nil
+	}
 	mk := func(id string, st server.Status, port int) api.View {
 		return api.View{S: &server.Server{ID: id, Name: strings.ToUpper(id), Port: port, MemoryGB: 4, Type: "PAPER", Version: "1.21.4", Kind: server.KindSoftware}, Status: st, MaxPlayers: 20}
 	}
 	return []api.View{mk(f.prefix+"-one", server.StatusRunning, 25565), mk(f.prefix+"-two", server.StatusStopped, 25566)}, nil
 }
 func (f *fakeHost) Server(id string) (*server.Server, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.servers != nil {
+		if s := f.servers[id]; s != nil {
+			c := *s
+			return &c, nil
+		}
+		return nil, server.ErrNotFound
+	}
 	if id == f.prefix+"-one" {
 		return &server.Server{ID: id, Name: "ONE"}, nil
 	}
@@ -71,11 +98,16 @@ type dashboard struct {
 
 func startFakeAgent(t *testing.T, prefix, token string) (addr, fp string, srv *http.Server) {
 	t.Helper()
+	return startAgent(t, &fakeHost{prefix: prefix}, token)
+}
+
+func startAgent(t *testing.T, h *fakeHost, token string) (addr, fp string, srv *http.Server) {
+	t.Helper()
 	cert, err := agent.LoadOrCreateCert(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv = agent.New(&fakeHost{prefix: prefix}, agent.NewToken(token), "dev", "/srv").Server("", cert)
+	srv = agent.New(h, agent.NewToken(token), "dev", "/srv").Server("", cert)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -88,16 +120,20 @@ func startFakeAgent(t *testing.T, prefix, token string) (addr, fp string, srv *h
 // newDashboard builds the real handler tree with a fake local node (optional) and any number of remote nodes.
 func newDashboard(t *testing.T, withLocal bool, remotes ...config.Node) *dashboard {
 	t.Helper()
+	if withLocal {
+		return dashboardOn(t, &fakeHost{prefix: "loc"}, remotes...)
+	}
+	return dashboardOn(t, nil, remotes...)
+}
+
+func dashboardOn(t *testing.T, local node.Node, remotes ...config.Node) *dashboard {
+	t.Helper()
 	cfg, err := config.Load(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	hash, _ := auth.HashPassword("correct horse battery")
 	cfg.Update(func(s *config.Settings) { s.PasswordHash, s.Language, s.Nodes = hash, "en", remotes })
-	var local node.Node
-	if withLocal {
-		local = &fakeHost{prefix: "loc"}
-	}
 	reg := nodes.New(cfg, local, "dev")
 	app, err := New(reg, sources.New(func() string { return "" }), cfg, t.TempDir(), ":0")
 	if err != nil {

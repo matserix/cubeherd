@@ -15,6 +15,7 @@ import (
 func (a *App) server(id string) (*server.Server, error) {
 	s, err := a.M.Server(id)
 	if err == nil {
+		s = a.located(s)
 		s.Node, s.NodeName = a.NodeID, a.NodeName
 	}
 	return s, err
@@ -25,14 +26,24 @@ func (a *App) view(ctx context.Context, s *server.Server, withStats bool) manage
 	v := a.M.View(ctx, s, withStats)
 	if v.S != nil {
 		v.S.Node, v.S.NodeName = a.NodeID, a.NodeName
-		v.Can = capsOf(principalFrom(ctx), a.NodeID, v.S.ID)
+		v.Can = a.caps(ctx, v.S)
+		v = a.moveShown(principalFrom(ctx), v)
 	}
 	return v
 }
 
-// caps is what the user behind ctx may do with a server on this node.
-func (a *App) caps(ctx context.Context, id string) api.Caps {
-	return capsOf(principalFrom(ctx), a.NodeID, id)
+// caps is what the user behind ctx can do with a server on this node.
+func (a *App) caps(ctx context.Context, s *server.Server) api.Caps {
+	return capsNow(principalFrom(ctx), a.NodeID, s)
+}
+
+// capsNow is capsOf without what the lock of a move rules out, so that the UI does not offer it.
+func capsNow(p *access.Principal, node string, s *server.Server) api.Caps {
+	c := capsOf(p, node, s.ID)
+	if s.Move != nil {
+		c = api.Caps{Console: c.Console, FilesRead: c.FilesRead, WorldExport: c.WorldExport, BackupsView: c.BackupsView, Stats: c.Stats}
+	}
+	return c
 }
 
 func capsOf(p *access.Principal, node, id string) api.Caps {
@@ -46,9 +57,13 @@ func capsOf(p *access.Principal, node, id string) api.Caps {
 
 // nodeSettings are the per-node defaults: the local node uses the global settings, a remote one its own.
 func (a *App) nodeSettings() (pmin, pmax int, ips []string, def string) {
+	return a.nodeSettingsOf(a.NodeID)
+}
+
+func (a *App) nodeSettingsOf(node string) (pmin, pmax int, ips []string, def string) {
 	cfg := a.Cfg.Get()
 	pmin, pmax, ips, def = cfg.PortMin, cfg.PortMax, cfg.BindIPs, cfg.DefaultBindIP
-	if info, ok := a.Reg.Get(a.NodeID); ok && !info.Local {
+	if info, ok := a.Reg.Get(node); ok && !info.Local {
 		e := info.Entry
 		if e.PortMin > 0 && e.PortMax >= e.PortMin {
 			pmin, pmax = e.PortMin, e.PortMax

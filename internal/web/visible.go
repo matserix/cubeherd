@@ -21,8 +21,8 @@ func (a *App) refresh(ctx context.Context, withStats bool, maxAge time.Duration)
 		views := make([]api.View, 0, len(n.Views))
 		for _, v := range n.Views {
 			if p.Can(access.ServerView, n.ID, v.S.ID) {
-				v.Can = capsOf(p, n.ID, v.S.ID)
-				views = append(views, v)
+				v.Can = capsNow(p, n.ID, v.S)
+				views = append(views, a.moveShown(p, v))
 			}
 		}
 		if p != nil && len(views) == 0 && !p.Can(access.NodesView, n.ID, "") && !p.Can(access.ServerCreate, n.ID, "") {

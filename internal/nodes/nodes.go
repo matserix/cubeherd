@@ -55,6 +55,7 @@ type Status struct {
 	LastSeen  time.Time
 	DockerOK  bool
 	DockerErr string
+	Transfer  bool // the node can take part in moving a server; false while a remote node is offline
 }
 
 // Info describes one node and gives access to it.
@@ -260,7 +261,7 @@ func (r *Registry) Refresh(ctx context.Context, withStats bool, maxAge time.Dura
 			tag(views, LocalID, r.localName())
 			out[0] = View{
 				Info:   Info{ID: LocalID, Name: r.localName(), Local: true, Node: r.local},
-				Status: Status{State: Online, Version: r.version, LastSeen: time.Now(), DockerOK: true},
+				Status: r.localStatus(),
 				Host:   r.local.HostStats(ctx), Views: views,
 			}
 		}()
@@ -326,7 +327,7 @@ func (r *Registry) refreshRemote(ctx context.Context, st *remoteState, withStats
 			if in.Version != r.version && in.Version != "dev" && r.version != "dev" {
 				state = Outdated
 			}
-			st.status = Status{State: state, Version: in.Version, Hostname: in.Hostname, Latency: latency, LastSeen: time.Now(), DockerOK: in.DockerOK, DockerErr: in.DockerErr}
+			st.status = Status{State: state, Version: in.Version, Hostname: in.Hostname, Latency: latency, LastSeen: time.Now(), DockerOK: in.DockerOK, DockerErr: in.DockerErr, Transfer: in.Transfer}
 			st.host, st.views, st.viewsAt, st.withStats = hs, views, time.Now(), withStats
 			cfg := r.config(entry)
 			needPush := st.pushed != hash(cfg)
@@ -348,9 +349,17 @@ func (r *Registry) refreshRemote(ctx context.Context, st *remoteState, withStats
 	return r.snapshot(st, true)
 }
 
+// localStatus is the status of the embedded node, which is always reachable.
+func (r *Registry) localStatus() Status {
+	return Status{State: Online, Version: r.version, LastSeen: time.Now(), DockerOK: true, Transfer: true}
+}
+
 // Status is a node's reachability. A remote answer younger than five seconds is reused, so a page that
 // makes several requests asks the agent once.
 func (r *Registry) Status(ctx context.Context, id string) Status {
+	if id == LocalID && r.local != nil {
+		return r.localStatus()
+	}
 	r.mu.Lock()
 	st := r.remotes[id]
 	if st == nil {

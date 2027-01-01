@@ -169,24 +169,35 @@ func decodeErr(resp *http.Response) error {
 		return ErrUnauthorized
 	case e.Code == "apiversion":
 		return fmt.Errorf("%w: %s", ErrAPIVersion, e.Error)
-	case e.Code == "busy":
-		return manager.ErrBusy
-	case e.Code == "notfound":
-		return server.ErrNotFound
-	case e.Code == "dockernotfound":
-		return docker.ErrNotFound
-	case e.Code == "outside":
-		return manager.ErrOutside
-	case e.Code == "noworld":
-		return manager.ErrNoWorld
-	case e.Code == "notexist":
-		return fs.ErrNotExist
-	case e.Error != "":
-		return errors.New(e.Error)
+	case e != (api.Error{}):
+		return wireError(e)
 	case resp.StatusCode == http.StatusNotFound:
 		return ErrUnsupported
 	}
 	return fmt.Errorf("agent answered %s", resp.Status)
+}
+
+// wireError turns an error reported by the agent back into the well-known one it was. It is never nil.
+func wireError(e api.Error) error {
+	switch e.Code {
+	case "busy":
+		return manager.ErrBusy
+	case "moving":
+		return manager.ErrMoving
+	case "hasrun":
+		return manager.ErrHasRun
+	case "notfound":
+		return server.ErrNotFound
+	case "dockernotfound":
+		return docker.ErrNotFound
+	case "outside":
+		return manager.ErrOutside
+	case "noworld":
+		return manager.ErrNoWorld
+	case "notexist":
+		return fs.ErrNotExist
+	}
+	return errors.New(e.Error)
 }
 
 // Info identifies the agent. It doubles as the connection test.

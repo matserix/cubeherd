@@ -395,3 +395,84 @@ func TestUsersFromBeforeTheEmailFlagCountAsConfirmed(t *testing.T) {
 		t.Fatal("flag not stored")
 	}
 }
+
+func TestMoveServerGrants(t *testing.T) {
+	s := open(t)
+	u, other := user(t, s, "anna"), user(t, s, "ben")
+	gid, _ := s.CreateGroup("mods", "", "")
+	exp := time.Now().Add(time.Hour).Truncate(time.Second)
+	role := roleID(t, s, RoleModerator)
+	add := func(g Grant) int64 {
+		t.Helper()
+		g.RoleID = role
+		id, err := s.AddGrant(g)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	at := func(node, srv string) Scope { return Scope{Level: LevelServer, Node: node, Server: srv} }
+	direct := add(Grant{PrincipalID: u.ID, Scope: at("a", "smp"), Expires: exp, CreatedBy: "root"})
+	group := add(Grant{Group: true, PrincipalID: gid, Scope: at("a", "smp")})
+	sibling := add(Grant{PrincipalID: u.ID, Scope: at("a", "lobby")})
+	wide := add(Grant{PrincipalID: u.ID, Scope: Scope{Level: LevelNode, Node: "a"}})
+	targetSibling := add(Grant{PrincipalID: other.ID, Scope: at("b", "lobby")})
+	targetWide := add(Grant{PrincipalID: other.ID, Scope: Scope{Level: LevelNode, Node: "b"}})
+	add(Grant{PrincipalID: other.ID, Scope: at("b", "smp")}) // left by an earlier server
+
+	check := func(want map[int64]Scope) {
+		t.Helper()
+		gs, err := s.ListGrants()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(gs) != len(want) {
+			t.Fatalf("got %d grants, want %d: %+v", len(gs), len(want), gs)
+		}
+		for _, g := range gs {
+			if sc, ok := want[g.ID]; !ok || g.Scope != sc {
+				t.Fatalf("grant %d has scope %+v, want %+v", g.ID, g.Scope, sc)
+			}
+			if g.ID == direct && (!g.Expires.Equal(exp) || g.CreatedBy != "root") {
+				t.Fatalf("expiry or creator lost: %+v", g)
+			}
+			if g.ID == group && !g.Group {
+				t.Fatal("the group grant became a user grant")
+			}
+		}
+	}
+	rest := func(m map[int64]Scope) map[int64]Scope {
+		m[sibling], m[wide] = at("a", "lobby"), Scope{Level: LevelNode, Node: "a"}
+		m[targetSibling], m[targetWide] = at("b", "lobby"), Scope{Level: LevelNode, Node: "b"}
+		return m
+	}
+	if err := s.MoveServerGrants("", "b", "smp"); err != nil { // before the commit
+		t.Fatal(err)
+	}
+	// Twice: a move that is repeated after a crash must not drop what it has already moved.
+	for range 2 {
+		if err := s.MoveServerGrants("a", "b", "smp"); err != nil {
+			t.Fatal(err)
+		}
+		check(rest(map[int64]Scope{direct: at("b", "smp"), group: at("b", "smp")}))
+	}
+	// Grants that were added on the target in the meantime stay, and a grant that exists there already is not doubled.
+	added := add(Grant{PrincipalID: other.ID, Scope: at("b", "smp")})
+	add(Grant{Group: true, PrincipalID: gid, Scope: at("a", "smp")})
+	longer := add(Grant{PrincipalID: u.ID, Scope: at("a", "smp")}) // another expiry than the direct grant
+	if err := s.MoveServerGrants("a", "b", "smp"); err != nil {
+		t.Fatal(err)
+	}
+	check(rest(map[int64]Scope{direct: at("b", "smp"), group: at("b", "smp"), added: at("b", "smp"), longer: at("b", "smp")}))
+	// Without a source it only clears the target.
+	if err := s.MoveServerGrants("", "b", "smp"); err != nil {
+		t.Fatal(err)
+	}
+	check(rest(map[int64]Scope{}))
+	for _, bad := range [][3]string{{"a", "a", "smp"}, {"a", "", "smp"}, {"a", "b", ""}} {
+		if s.MoveServerGrants(bad[0], bad[1], bad[2]) == nil {
+			t.Fatalf("%v should be refused", bad)
+		}
+	}
+	check(rest(map[int64]Scope{}))
+}
