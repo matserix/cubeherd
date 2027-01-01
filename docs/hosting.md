@@ -33,8 +33,8 @@ Set these on every host that runs customer servers (the environment of the `cube
 | `CUBEHERD_NOFILE` | Open files per process (default 65536). |
 | `CUBEHERD_LOG_MAX_MB` | Size of one log file, three are kept (default 10). |
 
-The profile drops all Linux capabilities except the five the image needs to fix ownership of `/data` and then run
-the server as an unprivileged user, sets `no-new-privileges`, bounds processes, open files and log size, mounts a
+The profile drops all Linux capabilities except the six needed to fix ownership of `/data`, run the server as an
+unprivileged user and pass the stop signal on to it, sets `no-new-privileges`, bounds processes, open files and log size, mounts a
 256 MB private `/tmp` and uses a proper init. It takes effect when a server is next started or recreated.
 
 Two notes from testing against `itzg/minecraft-server`:
