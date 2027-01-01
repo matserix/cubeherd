@@ -171,6 +171,28 @@ folder/x'`, "run", "--rm", "-i", "--name", s.ID+"-sh", "--network", "none", "-v"
 			t.Errorf("sizes in %s = %v, want an error", rel, got)
 		}
 	}
+	// Newlines at the end of a name belong to it, and a link to such a folder is still a link.
+	run(t, `set -e
+cd /data
+mkdir -p 'nl/end
+
+/sub
+/deep'
+printf 123 >'nl/end
+
+/sub
+/deep/x'
+ln -s 'end
+
+' nl/end`, "run", "--rm", "-i", "--name", s.ID+"-sh", "--network", "none", "-v", s.DataVol+":/data", "--entrypoint", "sh", s.ImageRef(), "-s")
+	for rel, want := range map[string]map[string]int64{"nl": {"end\n\n": 3}, "nl/end\n\n": {"sub\n": 3}, "nl/end\n\n/sub\n": {"deep": 3}} {
+		if got, err := m.FolderSizes(ctx, s, rel); err != nil || !maps.Equal(got, want) {
+			t.Errorf("sizes in %q = %v, %v, want %v", rel, got, err, want)
+		}
+	}
+	if got, err := m.FolderSizes(ctx, s, "nl/end"); err == nil {
+		t.Errorf("sizes behind a link to a name with newlines = %v, want an error", got)
+	}
 	// More folders than are listed, and enough files that the scan can be given up in the middle.
 	run(t, "", "run", "--rm", "--name", s.ID+"-sh", "--network", "none", "-v", s.DataVol+":/data", "--entrypoint", "sh", s.ImageRef(), "-c", "cd /data && seq 2000 | xargs mkdir && mkdir 1/big && cd 1/big && seq 300000 | xargs touch")
 	got, err = m.FolderSizes(ctx, s, "")

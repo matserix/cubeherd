@@ -138,8 +138,10 @@ func eachEntry(ctx context.Context, dir *os.File, fn func(name string) error) er
 }
 
 // volumeScript scans the folders $2, $3, … in the folder $1. It prints, each with a NUL at the end, "D<name>" for a folder, the sizes of what is in it, and "E<exit
-// code of find>". A symlink anywhere in $1 makes it fail.
-const volumeScript = `cd -P "/data/$1" && [ "$(pwd -P)" = "/data${1:+/$1}" ] || exit 1
+// code of find>". A symlink anywhere in $1 makes it fail. The x
+// keeps $() from stripping newlines at the end of the path.
+const volumeScript = `cd -P "/data/$1" && [ "$(pwd -P && echo x)" = "/data${1:+/$1}
+x" ] || exit 1
 shift
 for d do
 	[ -d "./$d" ] && [ ! -L "./$d" ] || continue
