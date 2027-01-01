@@ -342,12 +342,7 @@ func TestMoveLockRace(t *testing.T) {
 		wg.Add(3)
 		go func() {
 			defer wg.Done()
-			m.mu.Lock()
-			defer m.mu.Unlock()
-			if o := m.ops[s.ID]; m.writing(s.ID) || o != nil && o.running() {
-				return
-			}
-			_, err := m.Store.Update(s.ID, m.globals(), func(d *server.Server) { d.Move = &server.Move{ID: "x", Phase: server.MoveMoving} })
+			_, err := m.setMove(s.ID, nil, server.Move{ID: "x", Phase: server.MoveMoving})
 			locked = err == nil
 		}()
 		var done func()

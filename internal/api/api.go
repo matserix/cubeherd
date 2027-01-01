@@ -32,6 +32,7 @@ type Info struct {
 	DataDir    string
 	Timezone   string // IANA name of the agent's display time zone
 	ArchiveDir string // where uninstalled servers' data is archived
+	Transfer   bool   // the node can take part in moving a server; an older agent would drop the lock
 }
 
 // View is everything the UI shows for one server.
@@ -99,6 +100,31 @@ type AddonFile struct {
 	Name     string
 	Size     int64
 	Uploaded bool // uploaded through Cubeherd (removable here); other files belong to itzg or the modpack
+}
+
+// The parts of a server that are copied when it moves to another node.
+const (
+	PartData    = "data"    // everything in /data
+	PartBackups = "backups" // local archives with their index and health
+)
+
+// TransferSource describes a server that is about to move.
+type TransferSource struct {
+	Bytes        int64 // data and local backups
+	Running      bool
+	ExternalData string // folder or volume outside servers/<id>; deleting the old copy leaves it in place
+}
+
+// TransferCheck asks a node whether it can take a server.
+type TransferCheck struct {
+	Server  *server.Server // with the wanted port and bind address
+	Bytes   int64          // see TransferSource
+	BindIPs []string       // addresses allowed on the node; "" (all interfaces) always is
+}
+
+// TransferReport is the answer, in the node's language. Errors rule the move out, warnings do not.
+type TransferReport struct {
+	Errors, Warnings []string
 }
 
 // Health is the backup banner of a server.

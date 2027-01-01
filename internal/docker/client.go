@@ -141,9 +141,16 @@ type Container struct {
 	Status string
 	Labels map[string]string
 	Ports  []struct {
+		IP          string
 		PrivatePort int
 		PublicPort  int
 		Type        string
+	}
+	Mounts []struct {
+		Type   string
+		Name   string // volume
+		Source string // host path; Docker Desktop puts /host_mnt in front
+		RW     bool
 	}
 }
 
@@ -264,6 +271,25 @@ func (c *Client) Remove(ctx context.Context, id string, force bool) error {
 		q = "?force=1"
 	}
 	resp, err := c.do(ctx, c.hc, http.MethodDelete, "/containers/"+url.PathEscape(id)+q, nil)
+	if err != nil {
+		return err
+	}
+	return resp.Body.Close()
+}
+
+// SetRestartPolicy changes the restart policy of an existing container, running or not.
+func (c *Client) SetRestartPolicy(ctx context.Context, id, policy string) error {
+	resp, err := c.do(ctx, c.hc, http.MethodPost, "/containers/"+url.PathEscape(id)+"/update",
+		map[string]any{"RestartPolicy": map[string]any{"Name": policy}})
+	if err != nil {
+		return err
+	}
+	return resp.Body.Close()
+}
+
+// RemoveNetwork deletes a network. Docker refuses while a container uses it.
+func (c *Client) RemoveNetwork(ctx context.Context, name string) error {
+	resp, err := c.do(ctx, c.hc, http.MethodDelete, "/networks/"+url.PathEscape(name), nil)
 	if err != nil {
 		return err
 	}
@@ -459,6 +485,15 @@ func (c *Client) Exec(ctx context.Context, id string, cmd ...string) (string, in
 // Rename gives a container a new name.
 func (c *Client) Rename(ctx context.Context, id, name string) error {
 	return c.post(ctx, "/containers/"+url.PathEscape(id)+"/rename?name="+url.QueryEscape(name))
+}
+
+// Volume returns nil if the named volume exists and ErrNotFound if it does not.
+func (c *Client) Volume(ctx context.Context, name string) error {
+	resp, err := c.do(ctx, c.hc, http.MethodGet, "/volumes/"+url.PathEscape(name), nil)
+	if err != nil {
+		return err
+	}
+	return resp.Body.Close()
 }
 
 // ImageEnv returns the environment baked into an image.

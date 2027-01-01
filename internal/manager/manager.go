@@ -662,7 +662,7 @@ func (m *Manager) Uninstall(id, mode string) error {
 	if err := m.checkMove(id); err != nil {
 		return err
 	}
-	s, err := m.Store.Get(id)
+	s, err := m.definition(id)
 	if err != nil {
 		return err
 	}
@@ -674,32 +674,56 @@ func (m *Manager) Uninstall(id, mode string) error {
 				return fmt.Errorf(m.t("Abschluss-Backup fehlgeschlagen, nichts gelöscht: %w"), err)
 			}
 		}
-		if err := m.compose(ctx, s, o, "down", "--timeout", "60"); err != nil {
-			// Fall back to removing the container directly (e.g. compose file damaged).
-			if err := m.Docker.Remove(ctx, s.Container(), true); err != nil && !errors.Is(err, docker.ErrNotFound) {
-				return err
-			}
+		if err := m.removeContainer(ctx, s, o); err != nil {
+			return err
 		}
 		if mode == RemoveKeepData {
 			return m.Store.RemoveDefinition(id)
 		}
-		if s.DataDir != "" {
-			// Imported servers keep foreign data folders untouched.
-			return m.Store.RemoveDir(id)
-		}
-		if err := m.Store.RemoveDir(id); err != nil && errors.Is(err, fs.ErrPermission) {
-			// Files written by the container user: remove them from inside a throwaway container.
-			o.add("[cubeherd] " + m.t("Dateien gehören dem Container-Benutzer, lösche per Docker"))
-			cmd := exec.CommandContext(ctx, "docker", "run", "--rm", "-v", m.Store.Dir(id)+":/x", "--entrypoint", "rm", s.ImageRef(), "-rf", "/x/data")
-			if out, err := cmd.CombinedOutput(); err != nil {
-				return fmt.Errorf(m.t("löschen fehlgeschlagen: %s"), strings.TrimSpace(string(out)))
-			}
-			return m.Store.RemoveDir(id)
-		} else if err != nil {
+		return m.removeFolder(ctx, id, s, s.ImageRef(), o)
+	})
+}
+
+// definition loads servers/<id> for a step that must not hit another server. A folder that was copied by hand still
+// names the original, and with it the original's container and data.
+func (m *Manager) definition(id string) (*server.Server, error) {
+	s, err := m.Store.Get(id)
+	if err == nil && s.ID != id {
+		return nil, errors.New(m.t("Der Ordner %s ist eine Kopie des Servers „%s“ und kein eigener Server. Lösche ihn von Hand, wenn du ihn nicht brauchst.", m.Store.Dir(id), s.ID))
+	}
+	return s, err
+}
+
+// removeContainer takes the server's container and network down.
+func (m *Manager) removeContainer(ctx context.Context, s *server.Server, o *Op) error {
+	if err := m.compose(ctx, s, o, "down", "--timeout", "60"); err != nil {
+		// Fall back to removing the container directly (e.g. compose file damaged).
+		if err := m.Docker.Remove(ctx, s.Container(), true); err != nil && !errors.Is(err, docker.ErrNotFound) {
 			return err
 		}
+	}
+	return nil
+}
+
+// removeFolder deletes servers/<id>, the folder of s. Imported servers keep foreign data folders and volumes untouched.
+func (m *Manager) removeFolder(ctx context.Context, id string, s *server.Server, image string, o *Op) error {
+	err := m.Store.RemoveDir(id)
+	if s.DataDir != "" || !errors.Is(err, fs.ErrPermission) {
+		return err
+	}
+	// Files written by the container user: remove them from inside a throwaway container.
+	o.add("[cubeherd] " + m.t("Dateien gehören dem Container-Benutzer, lösche per Docker"))
+	helper := helperName(s, "remove")
+	if err := m.runHelper(helper, func() error {
+		cmd := exec.CommandContext(ctx, "docker", "run", "--rm", "--name", helper, "-v", m.Store.Dir(id)+":/x", "--entrypoint", "rm", image, "-rf", "/x/data")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf(m.t("löschen fehlgeschlagen: %s"), strings.TrimSpace(string(out)))
+		}
 		return nil
-	})
+	}); err != nil {
+		return err
+	}
+	return m.Store.RemoveDir(id)
 }
 
 // ---------------- Ports & disk ----------------

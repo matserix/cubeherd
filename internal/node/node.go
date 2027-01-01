@@ -123,6 +123,46 @@ type Metrics interface {
 	PurgeMetrics(ctx context.Context, scope string) error
 }
 
+// Transfer covers moving a server to another node: the source is locked, copied and later deleted, the target is
+// staged, filled and started. The methods are synchronous. move is the id of the move; a method refuses a server
+// that is not part of it. Repeating a call that succeeded is harmless, and ErrBusy means "try again later".
+//
+// It is not part of Node yet, because the remote client does not implement it.
+type Transfer interface {
+	// TransferSource measures the server on the source.
+	TransferSource(ctx context.Context, id string) (api.TransferSource, error)
+	// TransferCheck reports what speaks against the move on the target.
+	TransferCheck(ctx context.Context, c api.TransferCheck) (api.TransferReport, error)
+	// TransferPrepare reserves the server's folder on the target and pulls the image.
+	TransferPrepare(ctx context.Context, s *server.Server, move string) error
+	// TransferLock locks the server on the source and stops it. When it fails, the lock may stay: call TransferUnlock.
+	TransferLock(ctx context.Context, id string, mv server.Move) (*server.Server, error)
+	// TransferUnlock releases the source and starts it again if start is set.
+	TransferUnlock(ctx context.Context, id, move string, start bool) error
+	// TransferMoved marks the source as the old copy.
+	TransferMoved(ctx context.Context, id, move string) error
+	// TransferExport writes one part (api.PartData, api.PartBackups) of the locked source as a tar stream.
+	TransferExport(ctx context.Context, id, move, part string, w io.Writer) error
+	// TransferImport replaces one part of the staged target with a stream from TransferExport.
+	TransferImport(ctx context.Context, id, move, part string, r io.Reader) error
+	// TransferDigest reads a part back from the target's disk: the hex SHA-256 of the stream it would export.
+	TransferDigest(ctx context.Context, id, move, part string) (string, error)
+	// TransferCommit stores the definition on the target, after checking the port again.
+	TransferCommit(ctx context.Context, s *server.Server, move string) error
+	// TransferStart starts the server on the target. ran reports that its container has run at least once; it is
+	// also true when that cannot be ruled out, because only a server that never ran may be rolled back.
+	TransferStart(ctx context.Context, id, move string) (ran bool, err error)
+	// TransferFinish ends the move on the target; TransferAbort does nothing afterwards.
+	TransferFinish(ctx context.Context, id, move string) error
+	// TransferAbort removes what the move staged on the target. nil means that nothing of this move is left there;
+	// a folder that does not belong to it is not touched.
+	TransferAbort(ctx context.Context, id, move string) error
+	// TransferDelete removes the old copy from the source. External data and backups stay.
+	TransferDelete(ctx context.Context, id, move string) error
+}
+
+var _ Transfer = (*manager.Manager)(nil)
+
 // Host covers the machine itself.
 type Host interface {
 	HostStats(ctx context.Context) host.Stats

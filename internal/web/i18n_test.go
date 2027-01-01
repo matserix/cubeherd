@@ -115,7 +115,7 @@ func usedKeys(t *testing.T) map[string]bool {
 		add(tb.Label)
 	}
 	for _, v := range []string{"Modpack-Version", "Server-Image", "Minecraft-Version", "Mods", "Plugins",
-		manager.ErrBusy.Error(), manager.ErrMoving.Error(), manager.ErrOutside.Error(), manager.ErrNoWorld.Error(), server.ErrNotFound.Error(),
+		manager.ErrBusy.Error(), manager.ErrMoving.Error(), manager.ErrHasRun.Error(), manager.ErrOutside.Error(), manager.ErrNoWorld.Error(), server.ErrNotFound.Error(),
 		sources.ErrUnauthorized.Error()} {
 		add(v)
 	}
